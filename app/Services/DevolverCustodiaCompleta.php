@@ -49,6 +49,7 @@ class DevolverCustodiaCompleta
             [$ids, $alertas] = DB::transaction(function () use ($usuario, $codigo, $solicitud, $cantidades, $grupo, $ruta, &$guardando) {
                 SolicitudInventarioService::registrarDevolucion($solicitud);
                 $colaborador = Colaborador::whereKey($codigo)->lockForUpdate()->firstOrFail();
+                \App\Models\BajaPersonal::protegerCustodia($codigo);
                 $filas = $colaborador->asignaciones()->custodiaAbierta()
                     ->orderBy('producto_codigo')->orderBy('id')->lockForUpdate()->get();
                 if ($filas->isEmpty()) {

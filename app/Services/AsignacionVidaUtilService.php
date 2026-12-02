@@ -80,6 +80,12 @@ class AsignacionVidaUtilService
         return $vencimiento === null ? null : max(0, (int) $fechaCorte->diffInSeconds($vencimiento));
     }
 
+    public function referenciaProporcional(?float $costo, ?int $meses, ?int $segundos): ?float
+    {
+        return $costo !== null && $meses > 0 && $segundos !== null
+            ? round($costo * min(1, $segundos / ($meses * 30 * 86400)), 2) : null;
+    }
+
     public function registrarEstado(AsignacionInventario $asignacion, string $estado, ?string $detalle = null): void
     {
         if (!Schema::hasTable('asignacion_estado_historiales')) {

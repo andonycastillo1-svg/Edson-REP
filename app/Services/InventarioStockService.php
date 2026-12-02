@@ -120,9 +120,10 @@ class InventarioStockService
         string $detalle,
         ?Carbon $fecha = null,
         ?int $vidaRestante = null,
+        ?int $bodegaRetorno = null,
     ): Collection
     {
-        $bodega = (int) $asignacion->bodega_id;
+        $bodega = $bodegaRetorno ?? (int) $asignacion->bodega_id;
         $codigo = $asignacion->producto_codigo;
         $tipo = $estado === 'buen_estado' ? 'usado' : $estado;
         $this->bloquearProducto($codigo);

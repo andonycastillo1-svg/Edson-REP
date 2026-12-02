@@ -47,6 +47,14 @@ class CatalogoPermisos
     }
 
     public const ACCIONES_OPERATIVAS = [
+        'inventario_general.consultar' => ['Consultar inventario general', null],
+        'inventario_general.exportar' => ['Exportar inventario general', null],
+        'bajas.registrar' => ['Registrar recepción provisional', null],
+        'bajas.consultar' => ['Consultar recepciones por baja', null],
+        'bajas.verificar' => ['Verificar y confirmar devoluciones por baja', null],
+        'bajas.expediente_consultar' => ['Consultar expedientes de baja verificados', null],
+        'bajas.expediente_exportar' => ['Exportar expedientes de baja', null],
+        'bajas.gestionar' => ['Gestionar incidencias de baja', null],
         'asignaciones.documentacion_regional' => ['Consultar y documentar entregas de central en regiones autorizadas', null],
         'bodegas.consultar' => ['Consultar existencias', null],
         'bodegas.exportar' => ['Exportar existencias', null],
@@ -96,6 +104,8 @@ class CatalogoPermisos
         [$modulo, $accion] = explode('.', $permiso, 2);
         $grupo = Modulos::DEFINICIONES[$modulo][0] ?? match ($modulo) {
             'panel' => 'Panel principal',
+            'bajas' => 'Devoluciones por baja de personal',
+            'inventario_general' => 'Inventario general',
             'flujo' => 'Requerimientos y compras',
             'alertas' => 'Incidencias para revisión de RR. HH.',
             'sistema' => 'Configuración del sistema',
@@ -116,6 +126,14 @@ class CatalogoPermisos
             'inventario.entrada' => ['Registrar entradas de inventario', 'Agregar existencias mediante una entrada manual.'],
             'usuarios.crear' => ['Crear cuentas de usuarios', 'Dar de alta cuentas dentro del ámbito autorizado.'],
             'usuarios.desactivar' => ['Desactivar cuentas de usuarios', 'Suspender el inicio de sesión de una cuenta.'],
+            'inventario_general.consultar' => ['Consultar inventario general', 'Ver existencias nuevas y usadas de las bodegas asignadas.'],
+            'inventario_general.exportar' => ['Exportar inventario general', 'Descargar las existencias visibles. Requiere también consulta.'],
+            'bajas.registrar' => ['Registrar recepción provisional', 'Clasificar la custodia de colaboradores de tus regiones y seleccionar una bodega autorizada.'],
+            'bajas.consultar' => ['Consultar recepciones por baja', 'Ver las recepciones de tus regiones y bodegas relacionadas.'],
+            'bajas.verificar' => ['Verificar y confirmar devoluciones por baja', 'Confirmar físicamente la devolución en la bodega autorizada para operar.'],
+            'bajas.expediente_consultar' => ['Consultar expedientes de baja verificados', 'Ver el expediente, sus incidencias y referencias de las regiones asignadas.'],
+            'bajas.expediente_exportar' => ['Exportar expedientes de baja', 'Descargar el Excel o PDF. Requiere consulta del expediente.'],
+            'bajas.gestionar' => ['Gestionar incidencias de baja', 'Registrar notas y finalizar la evaluación. Requiere consulta del expediente.'],
             'asignaciones.crear' => ['Asignar inventario', 'Entregar equipo a colaboradores y registrar la asignación.'],
             'asignaciones.entregar_nuevo' => ['Entregar inventario nuevo por excepción', 'Autorizar una salida de inventario nuevo y registrar el motivo.'],
             'asignaciones.devolver' => ['Registrar devoluciones', 'Resolver toda la custodia de un colaborador o verificar el artículo anterior durante un reemplazo autorizado.'],
@@ -169,8 +187,8 @@ class CatalogoPermisos
             };
         }
         $categoria = $modulo === 'sistema' ? 'Administración del sistema' : match ($accion) {
-            'consultar' => 'Consulta',
-            'archivos', 'evidencias', 'datos_archivos', 'exportar', 'datos_exportar', 'documentacion_regional' => 'Documentos y reportes',
+            'consultar', 'expediente_consultar' => 'Consulta',
+            'archivos', 'evidencias', 'datos_archivos', 'exportar', 'expediente_exportar', 'datos_exportar', 'documentacion_regional' => 'Documentos y reportes',
             default => 'Operaciones',
         };
 

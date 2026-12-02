@@ -1,0 +1,155 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Exports\BajaPersonalExport;
+use App\Models\BajaPersonal;
+use App\Models\Bodega;
+use App\Models\Colaborador;
+use App\Services\AccesoBajas;
+use App\Services\DocumentoPrivado;
+use App\Services\DevolucionPorBaja;
+use App\Services\DevolverCustodiaCompleta;
+use App\Services\FormatosDocumento;
+use App\Sistema\Permisos;
+use Dompdf\Dompdf;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Maatwebsite\Excel\Facades\Excel;
+
+class BajaPersonalController extends Controller
+{
+    public function __construct(private readonly AccesoBajas $acceso, private readonly DevolucionPorBaja $devoluciones) {}
+
+    public function index(Request $request, Permisos $permisos)
+    {
+        $usuario = $request->user();
+        $puedeRecibir = $permisos->permite($usuario, 'bajas.registrar');
+        abort_unless($puedeRecibir || collect(['bajas.consultar', 'bajas.verificar', 'bajas.expediente_consultar'])
+            ->contains(fn ($permiso) => $permisos->permite($usuario, $permiso)), 403);
+
+        $filtros = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'estado' => ['nullable', Rule::in(array_keys(BajaPersonal::ESTADOS))]]);
+        $buscar = fn ($consulta, $texto) => $consulta->where(fn ($q) =>
+            $q->where('nombre', 'like', '%'.$texto.'%')->orWhere('codigo', 'like', '%'.$texto.'%'));
+        $registros = $this->acceso->visibles($usuario)->with(['colaborador', 'region', 'bodega', 'receptor'])
+            ->withSum('lineas as provisional_total', 'cantidad')
+            ->withSum('lineas as provisional_faltantes', 'recepcion->sin_retorno')
+            ->when($filtros['q'] ?? null, fn ($q, $texto) => $q->whereHas('colaborador', fn ($p) => $buscar($p, $texto)))
+            ->when($filtros['estado'] ?? null, fn ($q, $estado) => $q->where('estado', $estado))
+            ->latest('id')->paginate(20)->withQueryString();
+
+        $personas = $puedeRecibir && $this->acceso->bodegasRecepcion($usuario) !== []
+            ? $this->acceso->receptibles($usuario)->with('region')->when($filtros['q'] ?? null, $buscar)
+                ->orderBy('nombre')->orderBy('codigo')->simplePaginate(15, pageName: 'personas')->withQueryString()
+            : null;
+
+        return view('bajas.index', compact('registros', 'personas', 'filtros'));
+    }
+
+    public function create(Request $request, Colaborador $colaborador)
+    {
+        abort_unless($this->acceso->permiteRecepcion($request->user(), $colaborador), 403);
+        $colaborador->load('region');
+        $bodegas = Bodega::whereKey($this->acceso->bodegasRecepcion($request->user()))->orderBy('nombre')->get();
+        $articulos = $this->devoluciones->custodia($colaborador);
+
+        return view('bajas.create', compact('colaborador', 'bodegas', 'articulos'));
+    }
+
+    public function store(Request $request, Colaborador $colaborador)
+    {
+        abort_unless($this->acceso->permiteRecepcion($request->user(), $colaborador), 403);
+        $datos = $this->validar($request, [
+            'bodega_id' => ['required', 'integer', 'min:1'],
+            'recibido_en' => ['required', 'date', 'before_or_equal:now'],
+            'motivo' => ['nullable', Rule::in(array_keys(BajaPersonal::MOTIVOS))],
+            'observaciones' => ['nullable', 'string', 'max:2000'],
+            'evidencia' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
+        ]);
+        $baja = $this->devoluciones->recibir($request->user(), $colaborador, $datos);
+
+        return redirect()->route('bajas.show', $baja)->with('success', 'Recepción provisional registrada. La bodega debe verificar los artículos.');
+    }
+
+    public function show(Request $request, int $baja)
+    {
+        $usuario = $request->user();
+        $registro = $this->registro($usuario, $baja);
+        $verificar = $this->acceso->puedeVerificar($usuario, $registro);
+        $expediente = $this->acceso->expediente($usuario, $registro);
+        $exportar = $this->acceso->expediente($usuario, $registro, 'bajas.expediente_exportar');
+        $gestionar = $registro->estado !== 'cerrada' && $registro->lineas->contains(fn ($linea) => filled($linea->incidencias))
+            && $this->acceso->expediente($usuario, $registro, 'bajas.gestionar');
+
+        return view('bajas.show', compact('registro', 'verificar', 'expediente', 'exportar', 'gestionar'));
+    }
+
+    public function verificar(Request $request, int $baja)
+    {
+        $registro = $this->registro($request->user(), $baja);
+        $datos = $this->validar($request, ['justificacion' => ['nullable', 'string', 'max:2000'], 'confirmar' => ['accepted']]);
+        $this->devoluciones->verificar($request->user(), $registro, $datos);
+
+        return redirect()->route('bajas.show', $registro)->with('success', 'Devolución verificada y contabilizada.');
+    }
+
+    public function evidencia(Request $request, int $baja)
+    {
+        $registro = $this->registro($request->user(), $baja);
+        abort_unless($registro->evidencia, 404);
+
+        return DocumentoPrivado::responder($registro->evidencia['ruta'], $registro->evidencia['nombre'], true);
+    }
+
+    public function seguimiento(Request $request, int $baja)
+    {
+        $registro = $this->registro($request->user(), $baja);
+        $datos = $request->validate(['nota' => ['required', 'string', 'max:2000'], 'cierre' => ['nullable', 'boolean']]);
+        $this->devoluciones->seguimiento($request->user(), $registro, $datos['nota'], (bool) ($datos['cierre'] ?? false));
+
+        return redirect()->route('bajas.show', $registro)->with('success', 'Actuación registrada.');
+    }
+
+    public function exportar(Request $request, int $baja, string $formato, FormatosDocumento $formatos)
+    {
+        $registro = $this->registro($request->user(), $baja);
+        abort_unless($this->acceso->expediente($request->user(), $registro, 'bajas.expediente_exportar'), 403);
+        $nombre = 'expediente-baja-'.$registro->id;
+        if ($formato === 'excel') {
+            return Excel::download(new BajaPersonalExport($registro, $request->user()->name), $nombre.'.xlsx');
+        }
+
+        $plantilla = $formatos->emitir('devolucion', 'baja-'.$registro->id);
+        $pdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans', 'defaultMediaType' => 'print']);
+        $pdf->setPaper('letter');
+        $pdf->loadHtml(view('bajas.pdf', compact('registro', 'plantilla'))->render());
+        $pdf->render();
+
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$nombre.'.pdf"',
+            'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    private function registro(\App\Models\User $usuario, int $id): BajaPersonal
+    {
+        return $this->acceso->visibles($usuario)->with([
+            'colaborador', 'region', 'bodega', 'receptor', 'verificador', 'responsableCierre', 'lineas', 'actuaciones.usuario',
+        ])->findOrFail($id);
+    }
+
+    private function validar(Request $request, array $reglas): array
+    {
+        if ($request->filled('articulos_json')) {
+            $json = $request->validate(['articulos_json' => ['required', 'json']])['articulos_json'];
+            $request->merge(['articulos' => json_decode($json, true, flags: JSON_THROW_ON_ERROR)]);
+        }
+        $claves = implode(',', array_keys(DevolverCustodiaCompleta::CONDICIONES));
+
+        return $request->validate($reglas + [
+            'articulos' => ['required', 'array', 'min:1'],
+            'articulos.*' => ['required', 'array:'.$claves, 'required_array_keys:'.$claves],
+            'articulos.*.*' => ['required', 'integer', 'min:0', 'max:4294967295'],
+        ]);
+    }
+}

@@ -257,7 +257,8 @@
                 <thead>
                     <tr>
                         @foreach($columnas as $indice => $columna)
-                            <th scope="col" @class(['cantidad' => $indice === $columnaCantidad])>{{ $columna }}</th>
+                            <th scope="col" @class(['cantidad' => $indice === $columnaCantidad])
+                                @isset($anchosColumnas[$indice]) style="width: {{ $anchosColumnas[$indice] }}%" @endisset>{{ $columna }}</th>
                         @endforeach
                     </tr>
                 </thead>

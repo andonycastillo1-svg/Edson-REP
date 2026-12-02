@@ -260,6 +260,23 @@ class NotificacionService
         $this->notificarTraslado($operacion, $destinatarios, $notification);
     }
 
+    public function notificarBajaVerificada(\App\Models\BajaPersonal $baja, User $actor): void
+    {
+        $baja->loadMissing(['colaborador', 'region', 'lineas']);
+        $danados = $baja->lineas->sum(fn ($fila) => $fila->verificacion['danado']);
+        $faltantes = $baja->lineas->sum(fn ($fila) => $fila->verificacion['sin_retorno']);
+        $acceso = app(AccesoBajas::class);
+        $fecha = $baja->verificado_en->format('d/m/Y H:i');
+        $mensaje = "{$baja->colaborador->nombre} · {$baja->region->nombre}. Verificada el {$fecha} por {$actor->name}. Daños: {$danados}. Faltantes: {$faltantes}.";
+        $datos = $this->payload('Devolución por baja verificada', $mensaje, $baja, $actor) + ['url' => route('bajas.show', $baja)];
+
+        foreach (User::deAmbito(4)->where('acceso_activo', true)->with('role', 'reglasSistema')->lazyById() as $usuario) {
+            if ($acceso->expediente($usuario, $baja)) {
+                $this->eventoOperativo($usuario, 'baja_verificada', 'baja-'.$baja->id, $datos);
+            }
+        }
+    }
+
     public function notificarAlertaRrhh(AlertaReemplazo $alerta, ?User $creador = null): void
     {
         if (!Schema::hasTable('notifications')) {
