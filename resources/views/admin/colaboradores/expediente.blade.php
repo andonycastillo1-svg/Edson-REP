@@ -11,6 +11,9 @@
 <div class="space-y-4">
     <x-ui.encabezado :titulo="$colaborador->nombre" descripcion="Expediente del colaborador">
         <x-ui.accion :href="route($ruta.'.index')">Volver a colaboradores</x-ui.accion>
+        @if(app(\App\Services\AccesoBajas::class)->permiteRecepcion(auth()->user(), $colaborador))
+            <x-ui.accion :href="route('bajas.create', $colaborador)">Registrar recepción por baja</x-ui.accion>
+        @endif
         @if($puedeDevolver)
             <x-ui.accion :href="route('devoluciones.formulario', $colaborador->codigo)" variante="primaria">Registrar devolución</x-ui.accion>
         @endif

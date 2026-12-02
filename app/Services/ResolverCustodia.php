@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AlertaReemplazo;
 use App\Models\AsignacionInventario;
 use App\Models\AsignacionMovimiento;
+use App\Models\BajaPersonal;
 use App\Models\IncidenciaInventario;
 use App\Models\User;
 use App\Sistema\Auditoria;
@@ -50,7 +51,12 @@ class ResolverCustodia
     public function validar(AsignacionInventario $asignacion, int $cantidad, array $datos, User $usuario): void
     {
         abort_unless($this->acceso->puedeResolver($usuario, $asignacion), 403);
+        BajaPersonal::protegerCustodia($asignacion->colaborador_codigo);
+        $this->validarDatos($asignacion, $cantidad, $datos);
+    }
 
+    private function validarDatos(AsignacionInventario $asignacion, int $cantidad, array $datos): void
+    {
         if ($asignacion->estado !== 'Activa' || $cantidad < 1 || $cantidad > $asignacion->cantidad_asignada) {
             throw ValidationException::withMessages(['cantidad_devuelta' => 'La cantidad supera el saldo bajo custodia o la custodia ya está cerrada.']);
         }
@@ -78,8 +84,17 @@ class ResolverCustodia
         string $motivoAdministrativo = 'ordinaria',
         ?int $alertaReemplazoId = null,
         ?int $reemplazoId = null,
+        ?BajaPersonal $bajaVerificada = null,
     ): array {
-        $this->validar($asignacion, $cantidad, $datos, $usuario);
+        if ($bajaVerificada === null) {
+            $this->validar($asignacion, $cantidad, $datos, $usuario);
+        } else {
+            if ($bajaVerificada->custodia_pendiente !== $asignacion->colaborador_codigo || $bajaVerificada->grupo !== $grupo) {
+                throw new \LogicException('La custodia y el movimiento deben pertenecer a la baja que se verifica.');
+            }
+            $this->validarDatos($asignacion, $cantidad, $datos);
+            $motivoAdministrativo = AsignacionMovimiento::DEVOLUCION_BAJA;
+        }
 
         $motivo = $datos['estado_devolucion'];
         $resultado = $motivo === 'otra' ? $datos['resultado_otra'] : $motivo;
@@ -91,7 +106,8 @@ class ResolverCustodia
         $vidaRetorno = $resultado === 'buen_estado'
             ? $this->vida->restante($asignacion, $ocurrio ?? now(), $cantidad) : null;
         $fechaMovimiento = $ocurrio ?? now();
-        $this->stock->devolver($asignacion, $cantidad, $resultado, $detalle, $fechaMovimiento, $vidaRetorno);
+        $bodegaRetorno = $bajaVerificada?->bodega_id ?? (int) $asignacion->bodega_id;
+        $periodos = $this->stock->devolver($asignacion, $cantidad, $resultado, $detalle, $fechaMovimiento, $vidaRetorno, $bodegaRetorno);
 
         $antes = $asignacion->cantidad_asignada;
         $asignacion->cantidad_asignada -= $cantidad;
@@ -106,10 +122,10 @@ class ResolverCustodia
 
         $tipo = $resultado === 'buen_estado' ? 'usado' : $resultado;
         $devolucionCompleta = $motivoAdministrativo === AsignacionMovimiento::DEVOLUCION_COMPLETA;
-        if ($retorno || $devolucionCompleta) {
+        if ($retorno || $devolucionCompleta || $bajaVerificada !== null) {
             AsignacionMovimiento::create([
                 'asignacion_inventario_id' => $asignacion->id,
-                'tipo' => !$devolucionCompleta && ($reemplazoId ?? $asignacion->sustituida_por_id) ? 'Reemplazo' : 'Devolucion',
+                'tipo' => !$devolucionCompleta && $bajaVerificada === null && ($reemplazoId ?? $asignacion->sustituida_por_id) ? 'Reemplazo' : 'Devolucion',
                 'motivo_administrativo' => $motivoAdministrativo,
                 'ocurrio_en' => $fechaMovimiento,
                 'vida_restante_segundos' => $retorno && $resultado === 'buen_estado' ? $vidaRetorno : $segundos,
@@ -118,12 +134,13 @@ class ResolverCustodia
                 'grupo_devolucion' => $grupo,
                 'estado_devolucion' => $resultado,
                 'stock_tipo_resultante' => $retorno ? $tipo : null,
-                'bodega_retorno_id' => $retorno ? $asignacion->bodega_id : null,
+                'bodega_retorno_id' => $retorno ? $bodegaRetorno : null,
                 'user_id' => $usuario->id,
             ]);
         }
 
         $alerta = null;
+        $incidencia = null;
         if ($motivo !== 'buen_estado') {
             $incidencia = $asignacion->incidencias()->create([
                 'reemplazo_id' => $reemplazoId ?? $asignacion->sustituida_por_id,
@@ -180,6 +197,6 @@ class ResolverCustodia
                 'reemplazo_id' => $reemplazoId ?? $asignacion->sustituida_por_id, 'motivo_administrativo' => $motivoAdministrativo,
             ]);
 
-        return ['retorno' => $retorno, 'alerta' => $alerta?->id];
+        return ['retorno' => $retorno, 'alerta' => $alerta?->id, 'incidencia' => $incidencia?->id, 'periodos' => $periodos, 'vida_restante' => $segundos];
     }
 }

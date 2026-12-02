@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 class Ajustes
 {
     public const EVENTOS = [
+        'baja_verificada' => 'Devolución por baja verificada',
         'consolidado_enviado' => 'Consolidado enviado a coordinación',
         'consolidado_aprobado' => 'Consolidado aprobado',
         'consolidado_devuelto' => 'Consolidado devuelto',

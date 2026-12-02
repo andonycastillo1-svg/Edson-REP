@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 class AsignacionMovimiento extends Model
 {
     public const DEVOLUCION_COMPLETA = 'custodia_total';
+    public const DEVOLUCION_BAJA = 'baja_personal';
 
     protected $table = 'asignacion_movimientos';
 

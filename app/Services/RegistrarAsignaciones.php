@@ -48,6 +48,7 @@ class RegistrarAsignaciones
             SolicitudInventarioService::registrar('asignacion', $data['solicitud_id']);
         }
         $colaborador = Colaborador::whereKey($data['colaborador_codigo'])->lockForUpdate()->firstOrFail();
+        \App\Models\BajaPersonal::protegerCustodia($colaborador->codigo);
         if ($colaborador->estado !== 'Activo') {
             throw ValidationException::withMessages(['colaborador_codigo' => 'El colaborador no está activo.']);
         }

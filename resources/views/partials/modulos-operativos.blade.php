@@ -11,6 +11,7 @@
         $grupos = [
 
             'Inventario' => [
+                ['inventario-general.index', 'inventario-general.*', 'Inventario general', 'bodega', $permisos->permite($usuario, 'inventario_general.consultar')],
                 ["$prefijo.bodegas.index", "$prefijo.bodegas.*", 'Bodegas e inventario', 'bodega', $permisos->ruta($usuario, "$prefijo.bodegas.index")],
                 ["$operativo.compras.$compras", ['admin.compras.*', 'operador.compras.*'], 'Compras', 'compra', $permisos->ruta($usuario, "$operativo.compras.$compras")],
                 ["$operativo.asignaciones.$asignaciones", ['admin.asignaciones.*', 'operador.asignaciones.*', 'supervisor.asignaciones.*', 'flujo.importar.*'], 'Asignaciones y devoluciones', 'caja', $permisos->ruta($usuario, "$operativo.asignaciones.$asignaciones")],
@@ -27,6 +28,8 @@
                 ['flujo.catalogos', 'flujo.catalogos*', 'Catálogos operativos', 'lista', $flujo->puede($usuario, 'configurar')],
             ],
             'Personal' => [
+                ['bajas.index', 'bajas.*', 'Devoluciones por baja', 'lista', collect(['bajas.registrar', 'bajas.consultar', 'bajas.verificar', 'bajas.expediente_consultar'])
+                    ->contains(fn ($permiso) => $permisos->permite($usuario, $permiso))],
                 ["$prefijo.colaboradores.index", "$prefijo.colaboradores.*", 'Colaboradores', 'personas', $permisos->ruta($usuario, "$prefijo.colaboradores.index")],
                 ["$prefijo.usuarios.index", "$prefijo.usuarios.*", 'Usuarios', 'usuario', $permisos->ruta($usuario, "$prefijo.usuarios.index")],
                 ['rrhh.alertas.index', 'rrhh.alertas.*', 'Incidencias de RR. HH.', 'alerta', $permisos->ruta($usuario, 'rrhh.alertas.index')],
