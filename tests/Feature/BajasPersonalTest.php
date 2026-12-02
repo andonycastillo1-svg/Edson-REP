@@ -146,6 +146,66 @@ class BajasPersonalTest extends TestCase
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
     }
 
+    public function test_clasificacion_por_unidad_conserva_cantidades_y_admite_correccion_justificada(): void
+    {
+        config(['inventario.seguimiento_unidades' => false]);
+        $persona = $this->persona('QA-RADIOS');
+        $this->entregar($persona, ['CASCO' => 100]);
+        $casco = $persona->asignaciones()->sole();
+        Producto::create(['codigo' => 'CUERDA', 'nombre' => 'Cuerda', 'vida_util_meses' => 2]);
+        $legado = AsignacionInventario::create([
+            'grupo_asignacion' => (string) Str::uuid(), 'producto_codigo' => 'CUERDA', 'colaborador_codigo' => $persona->codigo,
+            'bodega_id' => $this->central->id, 'user_id' => $this->admin->id, 'fecha' => today()->subMonth(),
+            'cantidad_asignada' => 3, 'estado' => 'Activa',
+        ]);
+        $ruta = route('bajas.store', $persona);
+        $datos = ['bodega_id' => $this->destino->id, 'recibido_en' => now()->subHour()->toDateTimeString(), 'motivo' => 'renuncia'];
+        $marcas = [$casco->id => ['buen_estado'], $legado->id => ['buen_estado', 'danado', 'sin_retorno']];
+
+        $this->actingAs($this->supervisor)->get(route('bajas.create', $persona))->assertOk()
+            ->assertSee('type="radio"', false)->assertDontSee('type="number"', false)
+            ->assertSee('name="clasificacion['.$casco->id.'][0]"', false)
+            ->assertDontSee('name="clasificacion['.$casco->id.'][1]"', false)->assertSeeText('Unidad 3 de 3');
+        $this->postJson($ruta, $datos + ['clasificacion' => [$casco->id => ['buen_estado']]])
+            ->assertUnprocessable()->assertJsonValidationErrors('articulos.'.$legado->id);
+        $this->postJson($ruta, $datos + ['clasificacion' => array_replace($marcas, [$legado->id => [0 => 'buen_estado', 2 => 'sin_retorno']])])
+            ->assertUnprocessable()->assertJsonValidationErrors('clasificacion.'.$legado->id);
+        $this->postJson($ruta, $datos + ['clasificacion' => array_replace($marcas, [$casco->id => ['indefinido']])])
+            ->assertUnprocessable()->assertJsonValidationErrors('clasificacion.'.$casco->id.'.0');
+        $this->postJson($ruta, $datos + ['clasificacion' => array_replace($marcas, [$casco->id => ['buen_estado', 'danado']])])
+            ->assertUnprocessable()->assertJsonValidationErrors('articulos.'.$casco->id);
+        $this->assertDatabaseCount('bajas_personal', 0);
+        $this->post($ruta, $datos + ['clasificacion' => $marcas])->assertRedirect()->assertSessionHasNoErrors();
+
+        $baja = BajaPersonal::sole();
+        $show = route('bajas.show', $baja);
+        $linea = $baja->lineas()->where('asignacion_id', $legado->id)->sole();
+        $original = ['buen_estado' => 1, 'danado' => 1, 'sin_retorno' => 1];
+        $this->assertSame(3, $linea->cantidad);
+        $this->assertEquals($original, $linea->recepcion);
+        $this->assertDatabaseMissing('inventarios', ['bodega_id' => $this->destino->id]);
+
+        $this->actingAs($this->almacenista)->get($show)->assertOk()->assertSeeText('Unidad 3 de 3');
+        $verificar = route('bajas.verificar', $baja);
+        $marcas[$legado->id][1] = 'buen_estado';
+        $confirmacion = ['confirmar' => 1, 'clasificacion_json' => json_encode($marcas, JSON_THROW_ON_ERROR)];
+        $this->from($show)->post($verificar, $confirmacion)->assertRedirect($show)->assertSessionHasErrors('justificacion')
+            ->assertSessionHasInput('clasificacion.'.$legado->id.'.1', 'buen_estado');
+        $this->assertDatabaseMissing('inventarios', ['bodega_id' => $this->destino->id]);
+        $this->post($verificar, $confirmacion + ['justificacion' => 'Se revisó de nuevo la segunda unidad.'])
+            ->assertRedirect($show)->assertSessionHasNoErrors();
+
+        $this->assertSame('verificada', $baja->fresh()->estado);
+        $this->assertSame('Se revisó de nuevo la segunda unidad.', $baja->fresh()->justificacion);
+        $this->assertSame(3, $linea->fresh()->cantidad);
+        $this->assertEquals($original, $linea->fresh()->recepcion);
+        $this->assertEquals(['buen_estado' => 2, 'danado' => 0, 'sin_retorno' => 1], $linea->fresh()->verificacion);
+        $this->assertDatabaseHas('inventarios', ['bodega_id' => $this->destino->id, 'producto_codigo' => 'CUERDA', 'stock_tipo' => 'usado', 'cantidad' => 2]);
+        $this->assertDatabaseMissing('inventarios', ['bodega_id' => $this->destino->id, 'producto_codigo' => 'CUERDA', 'stock_tipo' => 'danado']);
+        $this->assertSame(0, $persona->asignaciones()->custodiaAbierta()->count());
+        $this->assertSame(1, $this->avisos($this->rrhh));
+    }
+
     public function test_inventario_general_requiere_consulta_y_exportacion_independientes_y_excluye_danos(): void
     {
         config(['inventario.seguimiento_unidades' => false]);

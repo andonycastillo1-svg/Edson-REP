@@ -49,7 +49,7 @@
             </div>
         </x-sistema.panel>
         <x-sistema.panel titulo="Clasifica los artículos">
-            <p class="mb-3 text-sm">La bodega revisará esta recepción antes de registrar las entradas de inventario.</p>
+            <p class="mb-3 text-sm">Selecciona una condición por artículo. La bodega revisará esta recepción antes de registrar las entradas de inventario.</p>
             @include('bajas.clasificar', ['esVerificacion' => false])
         </x-sistema.panel>
         <x-ui.accion type="submit" variante="primaria">Guardar recepción provisional</x-ui.accion>
