@@ -140,11 +140,32 @@ class BajaPersonalController extends Controller
 
     private function validar(Request $request, array $reglas): array
     {
-        if ($request->filled('articulos_json')) {
+        $condiciones = array_keys(DevolverCustodiaCompleta::CONDICIONES);
+        if ($request->hasAny(['clasificacion', 'clasificacion_json'])) {
+            if ($request->has('clasificacion_json')) {
+                $json = $request->validate(['clasificacion_json' => ['required', 'json']])['clasificacion_json'];
+                $request->merge(['clasificacion' => json_decode($json, true, flags: JSON_THROW_ON_ERROR)]);
+            }
+            $marcas = $request->validate([
+                'clasificacion' => ['required', 'array', 'min:1'],
+                'clasificacion.*' => ['required', 'array', 'list', 'min:1'],
+                'clasificacion.*.*' => ['required', 'string', Rule::in($condiciones)],
+            ], [
+                'clasificacion.required' => 'Selecciona una condición para cada artículo.',
+                'clasificacion.*.list' => 'Clasifica todas las unidades de este producto.',
+                'clasificacion.*.*.required' => 'Selecciona una condición para esta unidad.',
+                'clasificacion.*.*.in' => 'Selecciona una condición válida.',
+            ])['clasificacion'];
+            $vacias = array_fill_keys($condiciones, 0);
+            $request->merge(['articulos' => array_map(
+                fn (array $unidades) => array_replace($vacias, array_count_values($unidades)),
+                $marcas,
+            )]);
+        } elseif ($request->filled('articulos_json')) {
             $json = $request->validate(['articulos_json' => ['required', 'json']])['articulos_json'];
             $request->merge(['articulos' => json_decode($json, true, flags: JSON_THROW_ON_ERROR)]);
         }
-        $claves = implode(',', array_keys(DevolverCustodiaCompleta::CONDICIONES));
+        $claves = implode(',', $condiciones);
 
         return $request->validate($reglas + [
             'articulos' => ['required', 'array', 'min:1'],

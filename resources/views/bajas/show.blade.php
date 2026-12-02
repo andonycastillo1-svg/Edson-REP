@@ -35,10 +35,10 @@
     @if($verificar)
         @php($filas = $registro->lineas->map(fn ($fila) => $fila->custodia + ['id' => $fila->asignacion_id, 'cantidad' => $fila->cantidad, 'recepcion' => $fila->recepcion]))
         <form action="{{ route('bajas.verificar', $registro) }}" method="post" class="space-y-4"
-              data-confirmar="¿Confirmar la devolución con las cantidades indicadas? La bodega registrará los ingresos correspondientes.">
+              data-confirmar="¿Confirmar la devolución con la clasificación indicada? La bodega registrará los ingresos correspondientes.">
             @csrf
             <x-sistema.panel titulo="Verificación física">
-                <p class="mb-3 text-sm">Revisa las cantidades registradas por el supervisor. Indica el motivo si cambias la clasificación.</p>
+                <p class="mb-3 text-sm">Revisa la condición de cada artículo. Si cambias la clasificación del supervisor, escribe la justificación.</p>
                 @include('bajas.clasificar', ['esVerificacion' => true])
                 <label class="ui-label mt-3">Justificación de las diferencias
                     <textarea class="ui-input mt-1" name="justificacion" rows="2" maxlength="2000">{{ old('justificacion') }}</textarea>
