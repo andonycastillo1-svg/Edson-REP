@@ -171,7 +171,8 @@ class BajasPersonalTest extends TestCase
         $this->actingAs($cuenta->fresh())->get($url.'?q=CASCO&orden=total&direccion=desc')->assertOk()
             ->assertViewHas('existencias', fn ($filas) => $filas->count() === 1 && (int) $filas->first()->nuevos === 2
                 && (int) $filas->first()->usados === 1 && (int) $filas->first()->total === 3);
-        $this->get($url.'?bodega='.$this->central->id)->assertForbidden();
+        $this->get($url.'?bodega='.$this->central->id)->assertOk()
+            ->assertViewHas('existencias', fn ($filas) => $filas->isEmpty());
         $this->get(route('inventario-general.exportar'))->assertForbidden();
         $this->get(route('operador.asignaciones.create'))->assertForbidden();
         $this->get(route('operador.operaciones.traslados.create'))->assertForbidden();

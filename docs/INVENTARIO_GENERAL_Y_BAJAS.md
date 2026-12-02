@@ -14,8 +14,8 @@ Para autorizar a una persona adicional, concede la regla individual. Para autori
 
 | Permiso | Alcance |
 | --- | --- |
-| `inventario_general.consultar` | Consulta de existencias en las bodegas relacionadas directamente con la cuenta. |
-| `inventario_general.exportar` | Exportación de la consulta con los mismos filtros y alcance. Requiere permiso de consulta. |
+| `inventario_general.consultar` | Consulta de existencias en todas las bodegas registradas. |
+| `inventario_general.exportar` | Exportación con los mismos filtros de Inventario general. Requiere permiso de consulta. |
 | `bajas.registrar` | Captura provisional para colaboradores de regiones activas autorizadas y bodegas relacionadas con quien recibe. Una asignación vigente de supervisor a almacenista también delimita las opciones de destino. |
 | `bajas.consultar` | Consulta de recepciones dentro de las regiones y bodegas relacionadas. |
 | `bajas.verificar` | Consulta y confirmación desde la bodega de destino autorizada para operar. Aplica también la asignación regional cuando el verificador la tiene configurada. |
@@ -23,7 +23,7 @@ Para autorizar a una persona adicional, concede la regla individual. Para autori
 | `bajas.expediente_exportar` | Excel y PDF del expediente. Requiere consulta del expediente. |
 | `bajas.gestionar` | Notas y cierre de la evaluación. Requiere consulta del expediente. |
 
-Concede los permisos nuevos en **Cuentas y permisos**, con las relaciones de región y bodega correspondientes. Para RR. HH., configura explícitamente las regiones de los expedientes y del aviso de verificación. La consulta de inventario está separada de las acciones operativas. El catálogo actual de bodegas carece de una relación regional directa. El inventario general filtra por bodega y las bajas filtran el acceso con la región del colaborador.
+Concede los permisos en **Cuentas y permisos**. Inventario general es de solo lectura. Selecciona un código de producto en la tabla para verlo en todas las bodegas que tienen existencias disponibles. Los permisos de bajas y las operaciones de bodega siguen sujetos a sus relaciones correspondientes. Para RR. HH., configura las regiones de los expedientes y del aviso de verificación.
 
 ## Flujo operativo
 
