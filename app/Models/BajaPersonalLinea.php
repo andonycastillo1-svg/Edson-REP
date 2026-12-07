@@ -16,7 +16,7 @@ class BajaPersonalLinea extends Model
 
     public static function estadoReferencia(array $incidencia): string
     {
-        if ($incidencia['politica'] !== 'proporcional') {
+        if (!in_array($incidencia['politica'], ['proporcional', 'escalonada'], true)) {
             return 'Sin propuesta por política vigente';
         }
 

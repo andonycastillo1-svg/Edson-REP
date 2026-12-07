@@ -71,6 +71,14 @@
                 <form method="POST" action="{{ route('flujo.importar.confirmar', $importacion) }}"
                       data-confirmar="¿Registrar estas asignaciones y descontar las cantidades del inventario de central?">
                     @csrf
+                    @if(app(\App\Services\AccesoInventarioOperativo::class)->tiene(auth()->user(), 'despachos.crear'))
+                        <label class="ui-label mb-3">Modalidad de las entregas
+                            <select name="modalidad" class="ui-input mt-1 sm:max-w-xs">
+                                <option value="directa">Entrega directa</option>
+                                <option value="regional" @selected(old('modalidad') === 'regional')>Preparar despachos regionales</option>
+                            </select>
+                        </label>
+                    @endif
                     <button class="ui-btn-primary">Confirmar importación</button>
                 </form>
             @endif

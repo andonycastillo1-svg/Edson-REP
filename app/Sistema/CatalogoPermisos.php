@@ -13,6 +13,12 @@ class CatalogoPermisos
         'compras.datos_exportar' => 'Exportar facturas de central',
         'compras.vincular' => 'Distribuir una compra entre requerimientos aprobados',
         'compras.conciliar' => 'Conciliar la distribución de facturas anteriores',
+        'compras.recibir' => 'Ingresar a central las unidades recibidas de una factura',
+        'compras.programar' => 'Reprogramar la fecha de recepción del proveedor',
+        'despachos.consultar' => 'Consultar despachos regionales autorizados',
+        'despachos.crear' => 'Preparar y enviar despachos desde central',
+        'despachos.recibir' => 'Verificar la recepción física del despacho',
+        'asignaciones.gestionar_entrega' => 'Identificar al responsable de una entrega',
         'asignaciones.consultar' => 'Consultar custodias y entregas autorizadas',
         'asignaciones.crear' => 'Entregar productos a colaboradores autorizados',
         'asignaciones.vincular' => 'Vincular la entrega con un requerimiento aprobado',
@@ -60,6 +66,10 @@ class CatalogoPermisos
         'bodegas.exportar' => ['Exportar existencias', null],
         'inventario.movimientos' => ['Consultar movimientos de bodega', null],
         'flujo.inspecciones' => ['Consultar inspecciones', null],
+        'flujo.seguimiento' => ['Consultar el seguimiento de solicitudes autorizadas', null],
+        'flujo.indicadores' => ['Consultar indicadores de solicitudes autorizadas', null],
+        'flujo.fotografias' => ['Consultar fotografías de requerimientos autorizados', 'flujo.inspecciones'],
+        'flujo.evidencia_excepcion' => ['Autorizar aprobación con costo sin acreditar', null],
         'flujo.capturar' => ['Registrar inspecciones', null],
         'flujo.exportar_inspecciones' => ['Exportar inspecciones', 'flujo.inspecciones'],
         'flujo.cortes' => ['Preparar cortes', 'flujo.consolidar'],
@@ -81,6 +91,9 @@ class CatalogoPermisos
 
     public const ACCIONES_RESTRINGIDAS = [
         'compras.conciliar' => ['Conciliar facturas históricas', 'compras.crear'],
+        'compras.recibir' => ['Registrar recepciones de proveedor', null],
+        'compras.programar' => ['Gestionar fechas pendientes del proveedor', null],
+        'asignaciones.gestionar_entrega' => ['Cambiar el responsable de entrega', null],
         'compras.vincular' => ['Vincular compras con requerimientos aprobados', 'flujo.compras'],
         'asignaciones.vincular' => ['Vincular entrega con requerimiento aprobado', 'flujo.compras'],
         'asignaciones.confirmar_recepcion' => ['Confirmar recepción de entregas', 'asignaciones.crear'],
@@ -205,7 +218,7 @@ class CatalogoPermisos
             'index' => 'consultar', 'create' => 'crear', 'store' => 'crear', 'contexto' => 'crear', 'participantes' => 'crear',
             'pdf' => 'exportar', 'hoja_devolucion' => 'exportar', 'upload_pdf_firmado' => 'evidencias',
             'upload_pdf_devolucion_firmado' => 'evidencias', 'ver_pdf_firmado' => 'archivos',
-            'entrega' => 'consultar', 'documento_entrega' => 'evidencias', 'confirmar_recepcion' => 'confirmar_recepcion',
+            'entrega' => 'consultar', 'responsable_entrega' => 'gestionar_entrega', 'documento_entrega' => 'evidencias', 'confirmar_recepcion' => 'confirmar_recepcion',
             'incidencia' => 'consultar', 'documento_incidencia' => 'evidencias', 'archivo_incidencia' => 'archivos',
             'historial' => 'consultar', 'colaborador' => 'consultar', 'articulo' => 'consultar',
             'devolver' => 'devolver', 'devolver_lote' => 'devolver', 'devolver_todo_colaborador' => 'devolver',
@@ -213,7 +226,7 @@ class CatalogoPermisos
         $traslados = array_intersect_key($crud, array_flip(['index', 'show', 'create', 'store'])) + [
             'aprobar' => 'aprobar', 'rechazar' => 'rechazar', 'archivo' => 'archivos', 'hoja' => 'exportar',
         ];
-        $compras = array_intersect_key($crud, array_flip(['index', 'show', 'create', 'store'])) + ['archivo' => 'archivos', 'conciliar' => 'conciliar'];
+        $compras = array_intersect_key($crud, array_flip(['index', 'show', 'create', 'store'])) + ['archivo' => 'archivos', 'conciliar' => 'conciliar', 'recibir' => 'recibir', 'programar' => 'programar', 'facturar' => 'crear'];
         $colaboradores = array_diff_key($crud, array_flip(['show', 'destroy'])) + [
             'detalle' => 'consultar', 'expediente' => 'consultar', 'estado' => 'modificar', 'ficha_tecnica' => 'exportar', 'fichas_tecnicas_masivas' => 'exportar',
         ];
@@ -245,7 +258,7 @@ class CatalogoPermisos
                 'operaciones.traslados' => ['traslados', $traslados],
             ],
             3 => ['asignaciones' => ['asignaciones', array_intersect_key($asignaciones, array_flip([
-                'index', 'historial', 'colaborador', 'articulo', 'ver_pdf_firmado', 'pdf', 'upload_pdf_firmado', 'entrega', 'documento_entrega',
+                'index', 'historial', 'colaborador', 'articulo', 'ver_pdf_firmado', 'pdf', 'upload_pdf_firmado', 'entrega', 'documento_entrega', 'responsable_entrega',
                 'incidencia', 'documento_incidencia', 'archivo_incidencia',
             ]))]],
             4 => [

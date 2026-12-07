@@ -303,14 +303,15 @@ class AsignacionInventarioController extends Controller
                 'cantidad_asignada' => $fila->cantidad_asignada, 'vida_restante' => $vida->restante($fila, now(), 1),
                 'puede_resolver' => $this->acceso->puedeResolver($usuario, $fila),
             ]);
-        $pendientes = isset($datos['consolidado_id'])
-            ? $requerimientos->pendientes($requerimientos->verificar($usuario, $datos['consolidado_id']), $datos['colaborador_codigo'], $usuario)
-            : collect();
+        $origen = isset($datos['consolidado_id']) ? $requerimientos->verificar($usuario, $datos['consolidado_id']) : null;
+        $pendientes = $origen ? $requerimientos->pendientes($origen, $datos['colaborador_codigo'], $usuario) : collect();
+        $porRecibir = $origen ? app(\App\Services\PlanCompras::class)->avance(collect([$origen]))->pluck('pendiente_recepcion', 'codigo') : collect();
         $stock = $pendientes->isEmpty() ? collect() : $requerimientos->cantidadesDisponibles(
             $bodegas, $pendientes->pluck('producto_codigo')->all());
         $productos = $pendientes->map(fn ($fila) => [
             'codigo' => $fila->producto_codigo, 'nombre' => $fila->producto?->nombre ?? $fila->producto_codigo,
             'aprobada' => $fila->cantidad, 'entregada' => $fila->asignaciones_count, 'pendiente' => $fila->cantidad - $fila->asignaciones_count,
+            'pendiente_proveedor' => (int) $porRecibir->get($fila->producto_codigo, 0),
             'existencias' => $stock->get($fila->producto_codigo, collect())->mapWithKeys(fn ($saldo) => [$saldo->bodega_id => (int) $saldo->total]),
         ])->values();
 
@@ -324,7 +325,7 @@ class AsignacionInventarioController extends Controller
             'consolidado_id' => ['nullable', 'integer'],
             'colaborador_codigo' => ['required', 'string', Rule::exists('colaboradores', 'codigo')->where('estado', 'Activo')],
             'fecha' => ['nullable', 'date', 'before_or_equal:now'],
-            'modalidad' => ['nullable', 'in:directa,tercero'],
+            'modalidad' => ['nullable', 'in:directa,tercero,regional'],
             'tercero' => ['nullable', 'string', 'max:180'],
             'confirmar_recepcion' => ['nullable', 'boolean'],
             'recibida_en' => ['nullable', 'date', 'before_or_equal:now',
@@ -403,16 +404,56 @@ class AsignacionInventarioController extends Controller
         if (config('inventario.seguimiento_unidades')) {
             $asignaciones->load('periodosActivos');
         }
-        $entrega = EntregaInventario::with('confirmador', 'documentos.subidoPor')->find($grupo);
+        $entrega = EntregaInventario::with('confirmador', 'documentos.subidoPor', 'responsableEntrega')->find($grupo);
         $archivos = $entrega?->documentos ?? $asignaciones->flatMap->evidencias;
         $routePrefix = $this->asignacionesRoutePrefix();
-        $puedeConfirmar = $entrega && $this->acceso->puedeConfirmar(auth()->user(), $asignaciones);
+        $puedeConfirmar = $entrega && ($entrega->modalidad !== 'regional' || $entrega->disponible_preparacion_en !== null)
+            && $this->acceso->puedeConfirmar(auth()->user(), $asignaciones);
+        $responsables = $entrega?->control_documental && $this->inventario->buscarCustodias(auth()->user(), 'asignaciones.gestionar_entrega', $asignaciones)
+            ? $this->responsablesEntrega($asignaciones) : collect();
         $vida = app(AsignacionVidaUtilService::class);
         $vigencias = $asignaciones->mapWithKeys(fn ($fila) => [$fila->id => $vida->restante($fila, now())]);
 
         return view('admin.asignaciones.entrega', compact(
-            'grupo', 'asignaciones', 'entrega', 'archivos', 'routePrefix', 'puedeConfirmar', 'vigencias'
+            'grupo', 'asignaciones', 'entrega', 'archivos', 'routePrefix', 'puedeConfirmar', 'vigencias', 'responsables'
         ));
+    }
+
+    public function responsableEntrega(Request $request, string $grupo)
+    {
+        $datos = $request->validate(['responsable_id' => ['required', 'integer']]);
+        DB::transaction(function () use ($grupo, $datos) {
+            $entrega = EntregaInventario::whereKey($grupo)->where('control_documental', true)->lockForUpdate()->firstOrFail();
+            $filas = $this->filasDelGrupo($grupo, 'asignaciones.gestionar_entrega', bloquear: true);
+            $responsable = $this->responsablesEntrega($filas)->firstWhere('id', (int) $datos['responsable_id']);
+            if (!$responsable || !$entrega->faltaHojaFirmada() || ($entrega->modalidad === 'regional' && !$entrega->disponible_preparacion_en)) {
+                throw ValidationException::withMessages(['responsable_id' => 'Selecciona un responsable autorizado durante la preparación de la entrega.']);
+            }
+            $anterior = $entrega->responsable_entrega_id;
+            if ((int) $anterior !== (int) $responsable->id) {
+                $entrega->update(['responsable_entrega_id' => $responsable->id]);
+                app(Auditoria::class)->registrar('asignaciones', 'identificar_responsable', $grupo,
+                    ['responsable_id' => $anterior], ['responsable_id' => $responsable->id]);
+                $actor = auth()->user();
+                DB::afterCommit(fn () => app(NotificacionService::class)->safeAction(fn ($servicio) =>
+                    $servicio->notificarResponsableEntrega($entrega, $responsable, $actor)));
+            }
+        }, 3);
+
+        return $this->volverAEntrega($grupo, 'Responsable guardado.');
+    }
+
+    private function responsablesEntrega(\Illuminate\Support\Collection $filas): \Illuminate\Support\Collection
+    {
+        $primera = $filas->first();
+        $autor = $primera->user;
+        $usuarios = $this->acceso->responsablesRegionales($primera)->push($autor, $primera->entrega?->responsableEntrega);
+        if ($autor?->rolOperativo() === 2) {
+            $usuarios = $usuarios->merge($autor->supervisoresAsignados()->get());
+        }
+
+        return $usuarios->filter()->unique('id')->filter(fn (User $usuario) =>
+            $this->inventario->buscarCustodias($usuario, 'asignaciones.consultar', $filas) !== null)->sortBy('name')->values();
     }
 
     public function confirmarRecepcion(Request $request, string $grupo, AsignacionVidaUtilService $vida)
@@ -425,8 +466,12 @@ class AsignacionInventarioController extends Controller
         DB::transaction(function () use ($grupo, $request, $datos, $vida) {
             $entrega = EntregaInventario::whereKey($grupo)->lockForUpdate()->firstOrFail();
             $filas = $this->filasDelGrupo($grupo, 'asignaciones.confirmar_recepcion', bloquear: true);
+            if ($entrega->modalidad === 'regional' && $entrega->disponible_preparacion_en === null) {
+                throw ValidationException::withMessages(['recibida_en' => 'Verifica la llegada a la bodega regional antes de confirmar la entrega al colaborador.']);
+            }
             $fecha = empty($datos['recibida_en']) ? null : Carbon::parse($datos['recibida_en']);
-            if ($fecha && $fecha->lt($entrega->salida_en)) {
+            $fechaMinima = $entrega->modalidad === 'regional' ? $entrega->disponible_preparacion_en : $entrega->salida_en;
+            if ($fecha && $fecha->lt($fechaMinima)) {
                 throw ValidationException::withMessages(['recibida_en' => 'La recepción no puede ser anterior a la salida.']);
             }
             if ($entrega->confirmada_en !== null && ($entrega->recibida_en !== null || $fecha === null)) {
@@ -451,6 +496,9 @@ class AsignacionInventarioController extends Controller
             }
             app(Auditoria::class)->registrar('asignaciones', 'confirmar_recepcion', $grupo, null,
                 ['recibida_en' => $fecha?->toDateTimeString(), 'medio' => $entrega->medio_confirmacion]);
+            if ($fecha !== null && $entrega->control_documental && !$entrega->faltaHojaFirmada()) {
+                app(Auditoria::class)->registrar('asignaciones', 'completar_entrega', $grupo, null, ['estado' => 'completada']);
+            }
         }, 3);
 
         return $this->volverAEntrega($grupo, 'Recepción registrada.');
@@ -477,8 +525,17 @@ class AsignacionInventarioController extends Controller
                 $bloqueada = EntregaInventario::whereKey($entrega->id)->lockForUpdate()->firstOrFail();
                 $this->filasDelGrupo($bloqueada->id, 'asignaciones.evidencias', bloquear: true);
                 $primeraHoja = collect($archivos)->contains('tipo_documento', 'asignacion_firmada') && $bloqueada->faltaHojaFirmada();
-                $bloqueada->documentos()->createMany($archivos);
+                if ($primeraHoja && $bloqueada->modalidad === 'regional' && $bloqueada->disponible_preparacion_en === null) {
+                    throw ValidationException::withMessages(['pdf_firmado' => 'Completa la verificación regional antes de adjuntar la hoja firmada.']);
+                }
+                $guardados = $bloqueada->documentos()->createMany($archivos);
                 if ($primeraHoja) {
+                    $documento = $guardados->firstWhere('tipo_documento', 'asignacion_firmada');
+                    app(Auditoria::class)->registrar('asignaciones', 'recibir_hoja_firmada', $bloqueada->id, null,
+                        ['documento_id' => $documento->id]);
+                    if ($bloqueada->control_documental && $bloqueada->recibida_en !== null) {
+                        app(Auditoria::class)->registrar('asignaciones', 'completar_entrega', $bloqueada->id, null, ['estado' => 'completada']);
+                    }
                     $actor = auth()->user();
                     DB::afterCommit(fn () => app(NotificacionService::class)->safeAction(
                         fn ($servicio) => $servicio->notificarHojaFirmada($bloqueada, $actor)
@@ -557,7 +614,8 @@ class AsignacionInventarioController extends Controller
     private function filasDelGrupo(string $grupo, string $permiso = 'asignaciones.consultar', bool $bloquear = false)
     {
         $filas = AsignacionInventario::where('grupo_asignacion', $grupo)->orderBy('id')->get();
-        $alcance = $this->inventario->autorizarCustodias(auth()->user(), $permiso, $filas, $bloquear);
+        $alcance = ($permiso === 'asignaciones.confirmar_recepcion' ? $this->acceso->confirmacionRegional(auth()->user(), $filas, $bloquear) : null)
+            ?? $this->inventario->autorizarCustodias(auth()->user(), $permiso, $filas, $bloquear);
         if ($bloquear || request()->isMethod('GET')) {
             $this->inventario->registrar($alcance, $permiso, $grupo);
         }

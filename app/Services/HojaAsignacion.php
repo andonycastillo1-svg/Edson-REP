@@ -42,6 +42,7 @@ class HojaAsignacion
             ?? 'No definida';
 
         $formato = app(FormatosDocumento::class)->emitir('asignacion', $grupo);
+        app(EntregaSeguimiento::class)->primeraImpresion($grupo, $usuario);
 
         return view('admin.asignaciones.pdf', compact(
             'formato',

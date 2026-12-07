@@ -45,13 +45,21 @@
                             <summary>{{ $seccion->nombre }}</summary>
                             <div class="grid gap-2 p-3 sm:grid-cols-2">
                                 @foreach($articulos->get($seccion->clave) as $articulo)
-                                    <label class="flex items-center justify-between gap-3 rounded-lg border border-slate-200 p-3 text-sm">
+                                    <div class="space-y-2 rounded-lg border border-line p-3">
+                                    <label class="flex items-center justify-between gap-3 text-sm">
                                         <span><strong>{{ $articulo->etiqueta }}</strong>
                                             @if($articulo->descripcion)<span class="block text-slate-600">{{ $articulo->descripcion }}</span>@endif
                                         </span>
                                         <input type="number" name="cantidades[{{ $articulo->id }}]" min="0" step="1"
                                                aria-label="Cantidad de {{ $articulo->etiqueta }}" value="{{ old('cantidades.'.$articulo->id, 0) }}" class="w-24 rounded-xl border-slate-300">
                                     </label>
+                                    @if(config('flujo.evidencia_por_costo'))
+                                        <label class="block text-xs font-medium">Foto del artículo actual
+                                            @if(app(\App\Services\EvidenciaRequerimiento::class)->exigeFoto($costos->get($articulo->producto_codigo))) · Requerida al solicitar @endif
+                                            <input class="ui-input mt-1" type="file" name="fotos_producto[{{ $articulo->id }}]" accept="image/jpeg,image/png,image/webp">
+                                        </label>
+                                    @endif
+                                    </div>
                                 @endforeach
                             </div>
                         </details>

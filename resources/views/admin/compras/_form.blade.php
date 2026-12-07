@@ -4,7 +4,7 @@
     $sugerencias = $pendientes->only($origenCompra->all())->collapse()->groupBy('codigo');
 @endphp
 
-<form data-confirmar="¿Registrar esta factura y aplicar la entrada en la bodega central?" action="{{ route($routePrefix . '.compras.store') }}" method="POST" enctype="multipart/form-data" class="space-y-5">
+<form data-confirmar="¿Registrar la compra e ingresar a la bodega central las unidades recibidas?" action="{{ route($routePrefix . '.compras.store') }}" method="POST" enctype="multipart/form-data" class="space-y-5">
 @csrf
 
     {{-- DATOS PRINCIPALES --}}
@@ -12,25 +12,30 @@
         <div class="mb-4 flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
                 <h3 class="text-base font-bold text-slate-900">Datos de la compra</h3>
-                <p class="text-sm text-slate-500">Información general de la factura.</p>
+                <p class="text-sm text-slate-500">Indica los datos de la factura o del pedido al proveedor.</p>
             </div>
         </div>
 
         <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
-                <label for="campo-fecha-compra" class="ui-label">Fecha de compra</label>
+                <label for="campo-fecha-compra" class="ui-label">Fecha de factura</label>
                 <input id="campo-fecha-compra" type="date" name="fecha_compra" value="{{ old('fecha_compra') }}" min="{{ today()->subDays(7)->toDateString() }}" max="{{ today()->toDateString() }}"
-                    class="ui-input"
-                    required>
+                    class="ui-input">
                 <p class="mt-1 text-xs text-slate-600">Hasta 7 días anteriores, incluida la fecha de hoy.</p>
             </div>
 
             <div>
                 <label for="campo-no-factura" class="ui-label">No. Factura</label>
                 <input id="campo-no-factura" name="no_factura" value="{{ old('no_factura') }}"
-                    class="ui-input"
-                    required>
+                    class="ui-input">
             </div>
+
+            <label class="ui-label">Número de pedido
+                <input name="no_pedido" class="ui-input mt-1" maxlength="50" value="{{ old('no_pedido') }}">
+            </label>
+            <label class="ui-label">Fecha de pedido
+                <input name="fecha_pedido" class="ui-input mt-1" type="date" max="{{ today()->toDateString() }}" value="{{ old('fecha_pedido') }}">
+            </label>
 
             <div>
                 <label for="campo-forma-pago" class="ui-label">Forma de pago</label>
@@ -135,13 +140,13 @@
         <div class="mb-4 flex flex-col gap-3 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <h3 class="text-base font-bold text-slate-900">Detalle de productos</h3>
-                <p class="text-sm text-slate-500">Agrega los productos incluidos en la factura.</p>
+                <p class="text-sm text-slate-500">Indica las unidades facturadas y las recibidas. Registra la fecha estimada de las unidades que todavía no llegaron.</p>
             </div>
 
-            <button type="button" id="btnAddLinea"
-                class="ui-btn-secondary">
-                + Agregar línea
-            </button>
+            <div class="flex flex-wrap gap-2">
+                <button type="button" id="marcar-recibidas" class="ui-btn-secondary">Marcar todas como recibidas</button>
+                <button type="button" id="btnAddLinea" class="ui-btn-secondary">Agregar línea</button>
+            </div>
         </div>
 
         <datalist id="listaCategorias">
@@ -159,12 +164,14 @@
         </datalist>
 
         <div class="ui-table-scroll" tabindex="0" role="region" aria-label="Líneas de compra">
-            <table class="ui-table min-w-[740px]">
+            <table class="ui-table min-w-[980px]">
                 <thead class="bg-slate-50">
                     <tr class="text-left text-xs font-bold uppercase tracking-wide text-slate-600">
                         <th class="px-3 py-3">Tipo</th>
                         <th class="px-3 py-3">Producto</th>
-                        <th class="px-3 py-3">Cantidad</th>
+                        <th class="px-3 py-3">Facturadas</th>
+                        <th class="px-3 py-3">Recibidas</th>
+                        <th class="px-3 py-3">Recepción estimada</th>
                         <th class="px-3 py-3">Precio U.</th>
                         <th class="px-3 py-3 text-right">Valor</th>
                         <th class="px-3 py-3"></th>
@@ -286,6 +293,13 @@
                 required>
         </td>
 
+        <td class="px-3 py-3">
+            <input type="number" min="0" max="10000" name="recibida[]" aria-label="Unidades recibidas" value="0" required
+                   class="ui-input">
+        </td>
+        <td class="px-3 py-3">
+            <input type="date" name="recepcion_estimada[]" aria-label="Fecha estimada de recepción" class="ui-input">
+        </td>
         <td class="w-32 px-3 py-3">
             <input type="number" min="0" step="0.01" value="0.00" name="precio_unitario[]" aria-label="Precio unitario" max="9999999999.99"
                 class="precio ui-input"
@@ -315,7 +329,7 @@
     const anteriores = @js(\Illuminate\Support\Arr::only(session()->getOldInput(), [
         'producto_tipo', 'producto_codigo', 'producto_codigo_nuevo', 'producto_nombre', 'producto_unidad',
         'producto_vida_util_meses', 'producto_categoria', 'producto_descripcion', 'cantidad', 'precio_unitario',
-        'campos_producto',
+        'campos_producto', 'recibida', 'recepcion_estimada',
     ]));
 
     function actualizarProveedor() {
@@ -366,6 +380,9 @@
                 campo.name = campo.name.replace(/^campos_producto\[[^\]]+\]/, 'campos_producto[' + indice + ']');
             });
             const cantidad = Number(fila.querySelector('.cantidad').value);
+            const recibidas = fila.querySelector('[name="recibida[]"]');
+            recibidas.max = cantidad;
+            fila.querySelector('[name="recepcion_estimada[]"]').required = Number(recibidas.value) < cantidad;
             const precio = Number(fila.querySelector('.precio').value);
             const valor = Math.round(cantidad * precio * 100);
             fila.querySelector('.valorLinea').textContent = (valor / 100).toFixed(2);
@@ -500,6 +517,12 @@
     for (const destino of destinos) destino.querySelector('input[type=checkbox]').addEventListener('change', actualizarReparto);
     body.addEventListener('change', actualizarReparto);
     agregar.addEventListener('click', () => agregarLinea());
+    document.getElementById('marcar-recibidas').addEventListener('click', () => {
+        for (const fila of body.rows) {
+            fila.querySelector('[name="recibida[]"]').value = fila.querySelector('.cantidad').value;
+        }
+        actualizarLineas();
+    });
     const cantidad = Math.min(100, Math.max(1, Array.isArray(anteriores.producto_tipo) ? anteriores.producto_tipo.length : 0));
     for (let indice = 0; indice < cantidad; indice++) agregarLinea(indice);
 })();

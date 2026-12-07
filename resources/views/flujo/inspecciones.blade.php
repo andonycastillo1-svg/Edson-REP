@@ -5,7 +5,7 @@
 <x-sistema.pagina titulo="Inspecciones y requerimientos" :descripcion="$puedeConsolidar ? 'Consulta los requerimientos recibidos y prepara un corte cuando lo necesites.' : 'Registra las necesidades de cada colaborador y consulta su avance.'" :volver="route('dashboard')">
     <x-slot:acciones>
         @if($puedeConsolidar)
-            <a class="ui-btn-primary" href="{{ route('flujo.cortes.create') }}">Nuevo corte</a>
+            <a class="ui-btn-primary" href="{{ route(config('flujo.coordinacion_directa') ? 'flujo.cortes.aprobados' : 'flujo.cortes.create') }}">Nuevo corte</a>
             <a class="ui-btn-secondary" href="{{ route('flujo.cortes.index') }}">Historial de cortes</a>
         @endif
         @if($acceso->puede(auth()->user(), 'exportar_inspecciones'))<x-ui.exportar-excel />@endif

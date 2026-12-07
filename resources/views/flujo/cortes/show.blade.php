@@ -6,7 +6,7 @@
         <div><dt>Operador</dt><dd>{{ $corte->operador?->name }}</dd></div>
         <div><dt>Creación</dt><dd>{{ $corte->created_at->format('d/m/Y H:i') }}</dd></div>
     </dl>
-    <x-sistema.panel titulo="Consolidados generados">
+    <x-sistema.panel titulo="Consolidados del corte">
         <ul class="divide-y divide-slate-200">
             @forelse($corte->consolidados as $fila)
                 <li class="flex flex-wrap items-start justify-between gap-2 py-3">

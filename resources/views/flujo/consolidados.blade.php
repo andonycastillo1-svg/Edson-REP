@@ -3,7 +3,7 @@
     <x-slot:acciones>
         @if(app(\App\Services\FlujoAcceso::class)->puede(auth()->user(), 'exportar_consolidados'))<x-ui.exportar-excel />@endif
         @if($acceso->puedeCortes(auth()->user()))
-            <a class="ui-btn-primary" href="{{ route('flujo.cortes.create') }}">Nuevo corte</a>
+            <a class="ui-btn-primary" href="{{ route(config('flujo.coordinacion_directa') ? 'flujo.cortes.aprobados' : 'flujo.cortes.create') }}">Nuevo corte</a>
         @endif
     </x-slot:acciones>
     <x-sistema.panel titulo="Bandeja de consolidados">

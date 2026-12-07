@@ -211,6 +211,7 @@ class EntregaCustodiaTest extends TestCase
         $this->almacenista->supervisoresAsignados()->attach($supervisor);
         $this->crearSalida($this->datosSalida(['fecha' => now()->subHours(23)->toDateTimeString(), 'modalidad' => 'tercero']));
         $entrega = EntregaInventario::sole();
+        $entrega->update(['responsable_entrega_id' => $supervisor->id]);
         Colaborador::create(['codigo' => 'C-ARCH', 'nombre' => 'Entrega respaldada', 'puesto' => 'Operación', 'estado' => 'Activo']);
         $this->crearSalida($this->datosSalida(['colaborador_codigo' => 'C-ARCH', 'modalidad' => 'tercero',
             'fecha' => now()->subHours(25)->toDateTimeString()]));
@@ -219,6 +220,14 @@ class EntregaCustodiaTest extends TestCase
             'pdf_firmado' => UploadedFile::fake()->create('firmada.pdf', 2, 'application/pdf'),
         ])->assertSessionHasNoErrors();
         $this->assertNull($respaldada->confirmada_en);
+        $this->artisan('inventario:recordar-entregas')->assertSuccessful();
+        $this->assertDatabaseCount('entrega_avisos', 0);
+        $this->get(route('operador.asignaciones.pdf', $entrega))->assertOk();
+        $vencimiento = $entrega->refresh()->vence_firma_en;
+        $this->assertNotNull($vencimiento);
+        $this->travel(23)->hours();
+        $this->get(route('operador.asignaciones.pdf', $entrega))->assertOk();
+        $this->assertTrue($vencimiento->equalTo($entrega->refresh()->vence_firma_en));
         $this->artisan('inventario:recordar-entregas')->assertSuccessful();
         $this->assertDatabaseCount('entrega_avisos', 0);
         $this->travel(1)->hours();

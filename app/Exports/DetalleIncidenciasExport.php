@@ -52,7 +52,8 @@ class DetalleIncidenciasExport extends FormattedExcelExport implements WithStric
         $proporcion = $segundos !== null && $meses > 0 ? min(1, $segundos / ($meses * self::MES)) : null;
         $costo = $anterior?->costo_unitario;
         $cantidad = $alerta->cantidad;
-        $referencia = $alerta->referencia_proporcional;
+        $calculo = $alerta->referencia_calculo;
+        $referencia = $calculo['total'] ?? $alerta->referencia_proporcional;
         $faltantes = array_filter([
             !$anterior ? 'Asignación anterior' : null,
             $costo === null ? 'Costo unitario histórico' : null,
@@ -61,9 +62,11 @@ class DetalleIncidenciasExport extends FormattedExcelExport implements WithStric
         ]);
         $politica = $alerta->politica_motivo;
         [$estado, $criterio] = match (true) {
+            $referencia !== null && $calculo !== null => ['Calculada', 'Importe guardado con la política vigente del evento'],
             $referencia !== null => ['Calculada', 'Importe por unidad guardado al registrar el reemplazo'],
+            !empty($calculo['falta']) => ['No calculable', implode(' · ', $calculo['falta'])],
             $faltantes !== [] => ['No calculable', implode(' · ', $faltantes)],
-            $politica === 'revision' || $politica === 'sin_propuesta' => ['Sin propuesta', 'El motivo no prevé una referencia proporcional'],
+            $politica === 'revision' || $politica === 'sin_propuesta' => ['Sin propuesta', 'El motivo no prevé referencia económica'],
             default => ['No calculable', 'No existe una referencia acreditada para este registro'],
         };
         $actuacion = $alerta->actuaciones->last();

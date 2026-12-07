@@ -18,7 +18,8 @@ class DelegacionesOperativas
     public const REGIONALES = [
         'flujo.inspecciones', 'flujo.capturar', 'flujo.exportar_inspecciones',
         'flujo.consolidados', 'flujo.exportar_consolidados', 'flujo.revisar',
-        'flujo.ajustar', 'flujo.agregar_colaboradores', 'flujo.aprobar',
+        'flujo.ajustar', 'flujo.agregar_colaboradores', 'flujo.aprobar', 'flujo.fotografias',
+        'flujo.seguimiento', 'flujo.indicadores',
     ];
 
     public const BODEGAS = ['bodegas.consultar', 'bodegas.exportar'];
@@ -30,7 +31,7 @@ class DelegacionesOperativas
 
     public static function requiereRegionInventario(string $permiso): bool
     {
-        return str_starts_with($permiso, 'asignaciones.') || $permiso === 'flujo.importar';
+        return str_starts_with($permiso, 'asignaciones.') || str_starts_with($permiso, 'despachos.') || $permiso === 'flujo.importar';
     }
 
     public function __construct(private Permisos $permisos, private Auditoria $auditoria) {}

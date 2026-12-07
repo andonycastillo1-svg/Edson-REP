@@ -5,6 +5,11 @@
                   data-confirmar="¿Aprobar este consolidado con las cantidades guardadas?">
                 @csrf
                 <input type="hidden" name="version" value="{{ $consolidado->eventos->max('id') }}">
+                @if($evidenciaPendiente['costos'] !== [] && app(\App\Sistema\Permisos::class)->permite(auth()->user(), 'flujo.evidencia_excepcion'))
+                    <label class="ui-label">Motivo de excepción por costo pendiente
+                        <input class="ui-input mt-1" name="excepcion_costo" maxlength="1000" required>
+                    </label>
+                @endif
                 <x-ui.accion type="submit" variante="primaria">Aprobar consolidado</x-ui.accion>
             </form>
         @endif
@@ -24,9 +29,16 @@
             'preparar_detalle' => 'Verificar desglose histórico', 'ajustar' => 'Ajustar por colaborador',
             'corregir' => 'Corrección histórica', 'aprobar' => 'Aprobar consolidado', 'devolver' => 'Devolver para corrección',
             'retirar' => 'Retirar para corrección', 'reabrir' => 'Reabrir aprobación', 'cerrar' => 'Cerrar compras',
-            'plan_compra' => 'Actualizar plan de compra', 'reasignar' => 'Reasignar responsable regional',
+            'recibir_central' => 'Requerimiento consultado en central', 'agrupar_en_corte' => 'Agrupar en corte',
+            'actualizar_inspeccion' => 'Inspección modificada', 'plan_compra' => 'Actualizar plan de compra', 'reasignar' => 'Reasignar responsable regional',
         ];
     @endphp
+    @if($evidenciaPendiente['costos'] !== [])
+        <p class="ui-alert-warning">Costo pendiente para {{ implode(', ', $evidenciaPendiente['costos']) }}. Registra la factura correspondiente o documenta una excepción autorizada.</p>
+    @endif
+    @if($evidenciaPendiente['fotos'] !== [])
+        <p class="ui-alert-warning">Adjunta fotografías de {{ implode(', ', $evidenciaPendiente['fotos']) }} antes de aprobar.</p>
+    @endif
     <dl class="flujo-dato">
         <div><dt>Estado</dt><dd>@include('flujo.estado', ['estado' => $consolidado->estado])</dd></div>
         <div><dt>Período</dt><dd>{{ $consolidado->desde->format('d/m/Y') }} – {{ $consolidado->hasta->format('d/m/Y') }}</dd></div>
@@ -79,7 +91,7 @@
         @if($puedeAgregar)
             <details class="flujo-lectura" @if(old('busqueda_colaborador') || old('colaborador_codigo')) open @endif>
                 <summary>Agregar colaborador</summary>
-                <form method="POST" action="{{ route('flujo.consolidados.transicion', [$consolidado, 'ajustar']) }}" class="grid gap-2 p-3 sm:grid-cols-2" data-buscar-colaborador="{{ route('flujo.consolidados.colaboradores', $consolidado) }}">
+                <form method="POST" enctype="multipart/form-data" action="{{ route('flujo.consolidados.transicion', [$consolidado, 'ajustar']) }}" class="grid gap-2 p-3 sm:grid-cols-2" data-buscar-colaborador="{{ route('flujo.consolidados.colaboradores', $consolidado) }}">
                     @csrf
                     <input type="hidden" name="version" value="{{ $version }}">
                     <label class="ui-label">Buscar por nombre o código
@@ -92,6 +104,7 @@
                     </label>
                     <p class="text-sm sm:col-span-2" role="status" data-colaborador-estado></p>
                     @include('flujo.consolidado-producto', ['obligatorio' => true, 'recuperar' => filled(old('colaborador_codigo'))])
+                    @include('flujo.foto-nuevo-producto')
                     <label class="ui-label sm:col-span-2">Justificación
                         <textarea name="nota" class="ui-input mt-1" required rows="2" maxlength="4000">{{ old('colaborador_codigo') ? old('nota') : '' }}</textarea>
                     </label>

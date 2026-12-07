@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Flujo;
 
 use App\Http\Controllers\Controller;
 use App\Models\CorteRequerimiento;
+use App\Services\ConsolidacionInspecciones;
 use App\Models\User;
 use App\Services\CortesRequerimientos;
 use App\Services\FlujoAcceso;
@@ -60,6 +61,66 @@ class CorteRequerimientoController extends Controller
         });
 
         return redirect()->route('flujo.cortes.seleccion', $corte);
+    }
+
+    public function aprobados(Request $request)
+    {
+        $this->acceso->autorizar($request->user(), 'cortes');
+        $datos = $request->validate([
+            'desde' => ['nullable', 'date_format:Y-m-d'],
+            'hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:desde'],
+        ]);
+        $desde = $datos['desde'] ?? today()->subDays(30)->toDateString();
+        $hasta = $datos['hasta'] ?? today()->toDateString();
+        $requerimientos = $this->aprobadosDisponibles($request->user(), $desde, $hasta)
+            ->with('coordinador', 'inspecciones.colaborador')->orderBy('aprobado_en')->limit(201)->get();
+
+        return view('flujo.cortes.aprobados', compact('requerimientos', 'desde', 'hasta'));
+    }
+
+    public function guardarAprobados(Request $request, ConsolidacionInspecciones $consolidacion)
+    {
+        $usuario = $request->user();
+        $this->acceso->autorizar($usuario, 'cortes');
+        $datos = $request->validate([
+            'nombre' => ['required', 'string', 'max:160'],
+            'desde' => ['required', 'date_format:Y-m-d'],
+            'hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:desde'],
+            'consolidados' => ['required', 'array', 'min:1', 'max:200'],
+            'consolidados.*' => ['required', 'integer', 'distinct'],
+        ]);
+        $corte = DB::transaction(function () use ($usuario, $datos, $consolidacion) {
+            $aprobados = $this->aprobadosDisponibles($usuario, $datos['desde'], $datos['hasta'])
+                ->whereKey($datos['consolidados'])->orderBy('id')->lockForUpdate()->get();
+            if ($aprobados->count() !== count($datos['consolidados'])) {
+                throw ValidationException::withMessages(['consolidados' => 'Revisa la selección. Un requerimiento cambió o ya pertenece a un corte.']);
+            }
+
+            $corte = CorteRequerimiento::create([
+                'nombre' => $datos['nombre'], 'desde' => $datos['desde'], 'hasta' => $datos['hasta'],
+                'estado' => 'confirmado', 'operador_id' => $usuario->id,
+            ]);
+            $aprobados->load('inspecciones');
+            $corte->inspecciones()->attach($aprobados->flatMap->inspecciones->unique('id')
+                ->mapWithKeys(fn ($i) => [$i->id => ['anterior' => $i->fecha->lt($corte->desde)]])->all());
+            foreach ($aprobados as $fila) {
+                $fila->corte()->associate($corte);
+                $fila->operador_id ??= $usuario->id;
+                $fila->save();
+                $consolidacion->evento($fila, $usuario, 'agrupar_en_corte', null, ['corte_id' => $corte->id]);
+            }
+            $this->auditoria->registrar('flujo', 'confirmar_corte_aprobados', $corte->id, null, ['consolidados' => $aprobados->modelKeys()]);
+
+            return $corte;
+        }, 3);
+
+        return redirect()->route('flujo.cortes.show', $corte)->with('success', 'Requerimientos aprobados agrupados en el corte.');
+    }
+
+    private function aprobadosDisponibles(User $usuario, string $desde, string $hasta): Builder
+    {
+        return $this->acceso->consolidados($usuario)->where('estado', 'aprobado')->whereNull('corte_id')
+            ->whereBetween('aprobado_en', [$desde.' 00:00:00', $hasta.' 23:59:59']);
     }
 
     public function seleccion(Request $request, int $corte)

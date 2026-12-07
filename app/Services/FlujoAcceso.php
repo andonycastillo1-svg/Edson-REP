@@ -83,6 +83,12 @@ class FlujoAcceso
             ->where('bodega_id', $bodega->id)->where('opera_requerimientos', true)->exists() ? $bodega : null;
     }
 
+    public function responsablesCentral(): \Illuminate\Support\Collection
+    {
+        return User::where('acceso_activo', true)->with('role.reglasSistema', 'reglasSistema')->orderBy('name')->get()
+            ->filter(fn (User $cuenta) => $this->puede($cuenta, 'compras') && $this->puede($cuenta, 'consolidados'));
+    }
+
     public function inspecciones(User $usuario, string $permiso = 'inspecciones'): Builder
     {
         $this->autorizar($usuario, $permiso);

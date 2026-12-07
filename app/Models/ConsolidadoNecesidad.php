@@ -18,5 +18,7 @@ class ConsolidadoNecesidad extends Model
 
     public function producto() { return $this->belongsTo(Producto::class, 'producto_codigo'); }
 
+    public function fotos() { return $this->hasMany(FotoInspeccion::class); }
+
     public function asignaciones() { return $this->hasMany(AsignacionInventario::class, 'requerimiento_id'); }
 }

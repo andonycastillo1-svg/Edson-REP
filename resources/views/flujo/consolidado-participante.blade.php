@@ -7,7 +7,7 @@
         <span class="font-normal">{{ $persona->region?->nombre }}</span>
         @if($persona->agregado_por)<span class="ui-badge ui-badge-info">Incorporado por coordinación</span>@endif
     </summary>
-    <form class="space-y-2 p-3" method="POST" action="{{ route('flujo.consolidados.transicion', [$consolidado, 'ajustar']) }}">
+    <form class="space-y-2 p-3" method="POST" enctype="multipart/form-data" action="{{ route('flujo.consolidados.transicion', [$consolidado, 'ajustar']) }}">
         @if($editar)
             @csrf
             <input type="hidden" name="version" value="{{ $version }}">
@@ -17,6 +17,7 @@
             <p class="text-sm"><strong>Supervisor</strong> {{ $inspeccion->supervisor?->name }} · {{ $inspeccion->fecha->format('d/m/Y') }}
                 @if($inspeccion->observaciones)<span class="block whitespace-pre-wrap break-words">{{ $inspeccion->observaciones }}</span>@endif
             </p>
+            @include('flujo.fotos-requerimiento', ['fotos' => $inspeccion->fotos])
         @endforeach
         @if($aprobado && $pendiente === 0 && $persona->necesidades->sum('cantidad') > 0)
             <x-ui.estado variante="exito">Entrega completada</x-ui.estado>
@@ -35,7 +36,13 @@
                         <tr>
                             <th scope="row">{{ $necesidad->producto?->nombre }} <small>{{ $necesidad->producto_codigo }}</small>
                                 @if($facturasPorProducto->has($necesidad->producto_codigo))
-                                    <small class="block font-normal">Compras para el consolidado {{ $facturasPorProducto[$necesidad->producto_codigo]->map(fn ($factura) => $factura->no_factura.' ('.$factura->cantidad.')')->implode(', ') }}</small>
+                                    <small class="block font-normal">Compras para el consolidado {{ $facturasPorProducto[$necesidad->producto_codigo]->map(fn ($factura) => ($factura->no_factura ?? $factura->no_pedido).' ('.$factura->cantidad.')')->implode(', ') }}</small>
+                                @endif
+                                @include('flujo.fotos-requerimiento', ['fotos' => $necesidad->fotos])
+                                @if($editar && $consolidado->captura_directa && config('flujo.evidencia_por_costo'))
+                                    <label class="ui-label mt-2">Adjuntar foto
+                                        <input class="ui-input mt-1" type="file" name="fotos_ajuste[{{ $necesidad->id }}]" accept="image/jpeg,image/png,image/webp">
+                                    </label>
                                 @endif
                             </th>
                             <td>{{ $necesidad->original }}</td>
@@ -57,6 +64,7 @@
         @if($editar)
             <div class="grid gap-3 sm:grid-cols-2">
                 @include('flujo.consolidado-producto', ['obligatorio' => false])
+                @include('flujo.foto-nuevo-producto')
                 <label class="ui-label sm:col-span-2">Justificación
                     <textarea name="nota" class="ui-input mt-1" required rows="2" maxlength="4000">{{ $recuperar ? old('nota') : '' }}</textarea>
                 </label>

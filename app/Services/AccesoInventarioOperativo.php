@@ -40,8 +40,9 @@ class AccesoInventarioOperativo
     {
         return match ($permiso) {
             'flujo.importar', 'asignaciones.vincular' => ['asignaciones.crear'],
-            'asignaciones.confirmar_recepcion' => ['asignaciones.consultar'],
-            'compras.archivos', 'compras.datos_exportar' => ['compras.consultar'],
+            'asignaciones.confirmar_recepcion', 'asignaciones.gestionar_entrega' => ['asignaciones.consultar'],
+            'despachos.crear', 'despachos.recibir' => ['despachos.consultar'],
+            'compras.archivos', 'compras.datos_exportar', 'compras.recibir', 'compras.programar' => ['compras.consultar'],
             'compras.vincular' => ['compras.crear'],
             'compras.conciliar' => ['compras.consultar', 'compras.vincular'],
             'traslados.archivos', 'traslados.exportar', 'traslados.datos_exportar' => ['traslados.consultar'],
@@ -58,8 +59,19 @@ class AccesoInventarioOperativo
 
         $grupo = explode('.', $permiso)[0];
         $central = $this->bodegas->principal()?->id;
-        $regiones = $grupo === 'asignaciones' || $permiso === 'flujo.importar' ? $this->delegaciones->regionesTitular($usuario, $bloquear) : null;
+        $regiones = DelegacionesOperativas::requiereRegionInventario($permiso) ? $this->delegaciones->regionesTitular($usuario, $bloquear) : null;
         $propias = $this->propias($usuario, $bloquear);
+        if ($grupo === 'despachos') {
+            $bodegas = array_unique(array_map('intval', array_filter([...$propias, $usuario->rolOperativo() === 2 ? $usuario->bodega_id : null])));
+            $bodegas = match ($permiso) {
+                'despachos.crear' => array_values(array_intersect($bodegas, [(int) $central])),
+                'despachos.recibir' => array_values(array_diff($bodegas, [(int) $central])),
+                default => array_values($bodegas),
+            };
+
+            return $bodegas && $regiones ? collect([new AlcanceInventario($bodegas, $regiones)]) : collect();
+        }
+
         $alcances = collect();
         $decidir = in_array($permiso, ['traslados.aprobar', 'traslados.rechazar'], true);
         $centralObligatoria = $grupo === 'compras' || $permiso === 'flujo.importar';

@@ -113,7 +113,7 @@ class ExportacionesOperativas
                 foreach ($compras as $compra) {
                     $consolidados = $vinculos->get($compra->id, collect())->map(fn ($fila) => '#'.$fila->id.' '.$fila->nombre)->implode(', ');
                     foreach ($detalles->get($compra->id, [null]) as $linea) {
-                        yield [$compra->id, Carbon::parse($compra->fecha_compra), $compra->no_factura, $compra->proveedor_nombre,
+                        yield [$compra->id, Carbon::parse($compra->fecha_compra ?? $compra->fecha_pedido), $compra->no_factura ?? $compra->no_pedido, $compra->proveedor_nombre,
                             $linea?->producto_codigo, $linea?->producto, $linea ? (int) $linea->cantidad : null,
                             $linea ? (float) $linea->precio_unitario : null, $linea ? (float) $linea->valor_total : null,
                             (float) $compra->total_factura, $compra->autorizado_por, $consolidados,
@@ -237,9 +237,9 @@ class ExportacionesOperativas
                     ->join('compra_detalles as linea', 'linea.id', '=', 'd.compra_detalle_id')
                     ->join('compras', 'compras.id', '=', 'linea.compra_id')
                     ->whereIn('d.consolidado_linea_id', $grupo->pluck('id'))->orderBy('compras.id')
-                    ->get(['d.consolidado_linea_id', 'd.cantidad', 'compras.no_factura'])->groupBy('consolidado_linea_id');
+                    ->get(['d.consolidado_linea_id', 'd.cantidad', 'compras.no_factura', 'compras.no_pedido'])->groupBy('consolidado_linea_id');
                 foreach ($grupo as $fila) {
-                    $vinculadas = $repartos->get($fila['id'], collect())->map(fn ($r) => $r->no_factura.' ('.$r->cantidad.')')->implode(', ');
+                    $vinculadas = $repartos->get($fila['id'], collect())->map(fn ($r) => ($r->no_factura ?? $r->no_pedido).' ('.$r->cantidad.')')->implode(', ');
                     $historicas = $facturas->get($fila['consolidado_id'], collect())->whereNull('distribucion_confirmada_en')->pluck('no_factura')->implode(', ');
                     yield [$fila['consolidado_id'], $nombres->get($fila['consolidado_id'])->nombre, $fila['codigo'], $fila['producto'],
                         $fila['aprobada'], $fila['considerada'], $saldo ? (int) $saldo->get($fila['codigo'], 0) : null,

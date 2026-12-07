@@ -12,6 +12,14 @@
         @endrutaDisponible
     </x-ui.encabezado>
 
+    <x-ui.accion :href="route($routePrefix.'.compras.index', $pendientesProveedor ? [] : ['proveedor_pendiente' => 1])">
+        {{ $pendientesProveedor ? 'Volver a facturas' : 'Productos pendientes del proveedor' }}
+    </x-ui.accion>
+    @if($pendientesProveedor)
+        @include('admin.compras.pendientes-proveedor')
+    @endif
+
+
     <div class="flex flex-wrap gap-2">
         <x-sistema.enlace-datos modulo="compras" />
         <x-sistema.enlace-datos modulo="productos" />
@@ -60,8 +68,8 @@
                     @forelse($compras as $c)
                         <tr>
                             <td class="whitespace-nowrap">#{{ $c->id }}</td>
-                            <td class="whitespace-nowrap">{{ $c->fecha_compra }}</td>
-                            <td><strong>{{ $c->no_factura }}</strong></td>
+                            <td class="whitespace-nowrap">{{ $c->fecha_compra ?? $c->fecha_pedido }}</td>
+                            <td><strong>{{ $c->no_factura ?? "Pedido ".$c->no_pedido }}</strong></td>
                             <td>{{ $c->proveedor_nombre }}</td>
                             <td>{{ $c->proyecto ?: '—' }}</td>
                             <td class="whitespace-nowrap text-right tabular-nums">Q {{ number_format($c->total_factura, 2) }}</td>

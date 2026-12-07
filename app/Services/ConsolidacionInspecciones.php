@@ -28,12 +28,13 @@ class ConsolidacionInspecciones
         return $inspecciones;
     }
 
-    public function generar(User $operador, User $coordinador, Registros $inspecciones, string $nombre, string $desde, string $hasta, ?CorteRequerimiento $corte = null): Consolidado
+    public function generar(User $operador, User $coordinador, Registros $inspecciones, string $nombre, string $desde, string $hasta, ?CorteRequerimiento $corte = null, bool $directa = false): Consolidado
     {
         $consolidado = new Consolidado([
             'nombre' => $nombre, 'desde' => $desde, 'hasta' => $hasta, 'estado' => 'enviado',
-            'coordinador_id' => $coordinador->id, 'operador_id' => $operador->id,
+            'coordinador_id' => $coordinador->id, 'operador_id' => $directa ? null : $operador->id,
         ]);
+        $consolidado->captura_directa = $directa;
         if ($corte !== null) {
             $consolidado->corte()->associate($corte);
         }

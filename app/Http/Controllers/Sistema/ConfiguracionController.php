@@ -8,6 +8,8 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\BodegaAccessService;
 use App\Services\DocumentoPrivado;
+use App\Services\PoliticaReferenciaEconomica;
+use App\Services\FlujoAcceso;
 use App\Sistema\Ajustes;
 use App\Sistema\Bitacora;
 use App\Sistema\Modulos;
@@ -35,7 +37,9 @@ class ConfiguracionController extends Controller
         $general = $this->ajustes->general();
         $bodegas = Bodega::where('tipo', 'Principal')->orderBy('nombre')->get();
 
-        return view('sistema.parametros', compact('general', 'bodegas'));
+        $responsablesCentral = $this->permisos->esSuperadministrador(auth()->user()) ? app(FlujoAcceso::class)->responsablesCentral() : collect();
+
+        return view('sistema.parametros', compact('general', 'bodegas', 'responsablesCentral'));
     }
 
     public function guardarParametros(Request $request, Seguridad $seguridad, BodegaAccessService $bodegas)
@@ -51,7 +55,33 @@ class ConfiguracionController extends Controller
             'vida_util' => ['nullable', 'integer', 'between:1,1200'],
             'categorias' => ['nullable', 'string', 'max:2000'],
             'current_password' => ['nullable', 'string', 'max:255'],
+            'responsable_central_id' => ['nullable', 'integer'],
+            'foto_limite' => ['sometimes', 'required', 'decimal:0,2', 'between:0,99999999'],
+            'plazo_hoja_horas' => ['sometimes', 'required', 'integer', 'between:1,720'],
+            'preparacion_horas' => ['sometimes', 'required', 'integer', 'between:1,720'],
+            'aviso_proveedor_dias' => ['sometimes', 'required', 'integer', 'between:1,90'],
+            'aviso_proveedor_atraso' => ['sometimes', 'required', 'integer', 'between:1,90'],
+            'referencia_economica' => ['sometimes', 'required', 'array:limites,porcentajes,motivos'],
+            'referencia_economica.limites' => ['required_with:referencia_economica', 'array', 'list', 'size:3'],
+            'referencia_economica.limites.*' => ['required', 'integer', 'between:1,99'],
+            'referencia_economica.porcentajes' => ['required_with:referencia_economica', 'array', 'list', 'size:4'],
+            'referencia_economica.porcentajes.*' => ['required', 'integer', 'between:0,100'],
+            'referencia_economica.motivos' => ['nullable', 'array', 'list', 'max:4'],
+            'referencia_economica.motivos.*' => ['required', 'distinct', Rule::in(array_keys(PoliticaReferenciaEconomica::MOTIVOS))],
         ]);
+        if (Arr::hasAny($data, ['responsable_central_id', 'foto_limite', 'plazo_hoja_horas', 'preparacion_horas', 'aviso_proveedor_dias', 'aviso_proveedor_atraso', 'referencia_economica'])) {
+            abort_unless($this->permisos->esSuperadministrador($request->user()), 403);
+        }
+        if (isset($data['responsable_central_id']) && !app(FlujoAcceso::class)->responsablesCentral()->contains('id', $data['responsable_central_id'])) {
+            throw ValidationException::withMessages(['responsable_central_id' => 'Selecciona una cuenta activa autorizada para gestionar requerimientos y compras en central.']);
+        }
+        if (isset($data['referencia_economica'])) {
+            [$primero, $segundo, $tercero] = $data['referencia_economica']['limites'];
+            if ($primero >= $segundo || $segundo >= $tercero) {
+                throw ValidationException::withMessages(['referencia_economica.limites' => 'Los límites de los tres primeros períodos deben ser crecientes.']);
+            }
+            $data['referencia_economica']['motivos'] ??= [];
+        }
         $critico = array_key_exists('bodega_principal', $data) || array_key_exists('inactividad', $data);
         $logo = null;
         try {
