@@ -6,7 +6,6 @@ use App\Models\AsignacionInventario;
 use App\Models\BajaPersonal;
 use App\Models\BajaPersonalLinea;
 use App\Models\Colaborador;
-use App\Models\MotivoAsignacion;
 use App\Models\User;
 use App\Sistema\Auditoria;
 use Illuminate\Http\UploadedFile;
@@ -127,11 +126,10 @@ class DevolucionPorBaja
             }
 
             $fecha = now();
-            $politicaDano = MotivoAsignacion::where('codigo', 'cambio_por_dano')->where('activo', true)->value('politica') ?? 'revision';
             foreach ($custodia as $fila) {
                 $linea = $lineas[$fila->id];
                 $verificacion = $clasificaciones[$fila->id];
-                $incidencias = $this->resolverLinea($registro, $fila, $linea, $usuario, $verificacion, $fecha, $politicaDano);
+                $incidencias = $this->resolverLinea($registro, $fila, $linea, $usuario, $verificacion, $fecha);
                 $linea->update(['verificacion' => $verificacion, 'incidencias' => $incidencias]);
             }
             $registro->update([
@@ -169,7 +167,7 @@ class DevolucionPorBaja
         return $resultado;
     }
 
-    private function resolverLinea(BajaPersonal $baja, AsignacionInventario $fila, BajaPersonalLinea $linea, User $usuario, array $verificacion, Carbon $fecha, string $politicaDano): array
+    private function resolverLinea(BajaPersonal $baja, AsignacionInventario $fila, BajaPersonalLinea $linea, User $usuario, array $verificacion, Carbon $fecha): array
     {
         $incidencias = [];
         foreach ($verificacion as $condicion => $cantidad) {
@@ -183,40 +181,29 @@ class DevolucionPorBaja
             ];
             $resuelto = $this->resolver->aplicar($fila, $cantidad, $datos, $usuario, $baja->grupo, bajaVerificada: $baja);
             if ($resuelto['incidencia'] !== null) {
-                $politica = $condicion === 'danado' ? $politicaDano : 'proporcional';
-                $incidencias[$condicion] = $this->referencia($linea->custodia, $resuelto, $cantidad, $fecha, $politica);
+                $incidencias[$condicion] = $this->referencia($linea->custodia, $resuelto, $cantidad, $fecha);
             }
         }
 
         return $incidencias;
     }
 
-    private function referencia(array $custodia, array $resuelto, int $cantidad, Carbon $fecha, string $politica): array
+    private function referencia(array $custodia, array $resuelto, int $cantidad, Carbon $fecha): array
     {
         $costo = $custodia['costo'];
-        $meses = $custodia['meses'];
         $inicio = isset($custodia['inicio']) ? Carbon::parse($custodia['inicio']) : null;
         $usado = $inicio && $inicio->lte($fecha) ? (int) $inicio->diffInSeconds($fecha) : null;
         $periodos = $resuelto['periodos'];
         $vidas = $periodos->isNotEmpty() ? $periodos->pluck('vida_util_restante_segundos')
             : collect([$resuelto['vida_restante']]);
         $usos = $periodos->isNotEmpty() ? $periodos->pluck('tiempo_consumido_segundos') : collect([$usado]);
-        $faltan = array_filter([
-            $costo === null ? 'Costo histórico' : null,
-            !$meses ? 'Vida útil original' : null,
-            $vidas->containsStrict(null) ? ($usos->containsStrict(null) ? 'Inicio de uso o vida útil no acreditados' : 'Vida útil restante') : null,
-        ]);
-        $importe = null;
-        if ($politica === 'proporcional' && $faltan === []) {
-            $importe = $vidas->sum(fn ($segundos) => $this->vida->referenciaProporcional($costo, $meses, $segundos));
-            if ($periodos->isEmpty()) {
-                $importe *= $cantidad;
-            }
-        }
+        $referencia = $resuelto['referencia'];
+        $importe = $referencia['total'] ?? null;
 
         return [
             'id' => $resuelto['incidencia'], 'cantidad' => $cantidad, 'costo_total' => $costo === null ? null : round($costo * $cantidad, 2),
-            'politica' => $politica, 'falta' => array_values($faltan), 'importe' => $importe === null ? null : round($importe, 2),
+            'politica' => $referencia === null ? 'revision' : 'escalonada', 'falta' => $referencia['falta'] ?? [],
+            'importe' => $importe, 'referencia_calculo' => $referencia,
             'vida_min' => $vidas->containsStrict(null) ? null : $vidas->min(), 'vida_max' => $vidas->containsStrict(null) ? null : $vidas->max(),
             'uso_min' => $usos->containsStrict(null) ? null : $usos->min(), 'uso_max' => $usos->containsStrict(null) ? null : $usos->max(),
         ];

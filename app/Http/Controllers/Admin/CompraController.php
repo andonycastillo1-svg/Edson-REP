@@ -23,7 +23,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Services\BodegaAccessService;
 use App\Services\AccesoInventarioOperativo;
-use App\Services\InventarioStockService;
+use App\Services\RecepcionesCompra;
+use App\Services\SolicitudInventarioService;
+use Illuminate\Support\Carbon;
 use App\Services\NotificacionService;
 
 class CompraController extends Controller
@@ -31,7 +33,7 @@ class CompraController extends Controller
     public function __construct(
         private BodegaAccessService $bodegaAccess,
         private AccesoInventarioOperativo $inventario,
-        private InventarioStockService $stockService,
+        private RecepcionesCompra $recepciones,
         private PlanCompras $plan,
         private DistribucionCompras $distribuciones
     ) {
@@ -46,14 +48,20 @@ class CompraController extends Controller
         $datos = $request->validate([
             'buscar' => ['nullable', 'string', 'max:190'],
             'por_pagina' => ['nullable', Rule::in([10, 15, 25, 50])],
+            'proveedor_pendiente' => ['nullable', 'boolean'],
         ]);
         $campos = app(ConsultaCampos::class);
         $campos->filtrar($consulta, $request, 'compras', 'c.id');
         $busqueda = $datos['buscar'] ?? null;
-        $campos->buscar($consulta, $busqueda, ['c.id', 'c.fecha_compra', 'c.no_factura', 'p.nombre', 'c.proyecto', 'c.total_factura']);
+        $campos->buscar($consulta, $busqueda, ['c.id', 'c.fecha_compra', 'c.no_factura', 'c.no_pedido', 'p.nombre', 'c.proyecto', 'c.total_factura']);
         if ($request->boolean('xlsx')) {
             return app(ExportacionesOperativas::class)->compras($consulta);
         }
+        $pendientesProveedor = $request->boolean('proveedor_pendiente') ? (clone $consulta)
+            ->join('compra_detalles as d', 'd.compra_id', '=', 'c.id')->join('productos as pr', 'pr.codigo', '=', 'd.producto_codigo')
+            ->whereColumn('d.cantidad_recibida', '<', 'd.cantidad')->orderBy('d.recepcion_estimada')->orderBy('d.id')
+            ->select('c.id', 'c.no_factura', 'c.no_pedido', 'p.nombre as proveedor_nombre', 'pr.nombre as producto_nombre', 'd.producto_codigo',
+                'd.cantidad', 'd.cantidad_recibida', 'd.recepcion_estimada')->paginate(15, pageName: 'pendientes')->withQueryString() : null;
         $compras = $consulta->orderByDesc('c.id')->paginate((int) ($datos['por_pagina'] ?? 10))->withQueryString();
         $tablaCampos = app(Presentacion::class)->operativa('compras', $request->user(), $compras->pluck('id'));
 
@@ -75,6 +83,7 @@ class CompraController extends Controller
 
         return view('admin.compras.index', compact(
             'compras',
+            'pendientesProveedor',
             'tablaCampos',
             'proveedores',
             'productos',
@@ -127,11 +136,14 @@ class CompraController extends Controller
         $this->inventario->autorizar($request->user(), 'compras.crear', [(int) $bodega->id]);
 
         $data = $request->validate([
-            'fecha_compra' => ['required', 'date_format:Y-m-d', 'after_or_equal:' . today()->subDays(7)->toDateString(), 'before_or_equal:' . today()->toDateString()],
+            'fecha_compra' => ['required_with:no_factura', 'required_without:fecha_pedido', 'nullable', 'date_format:Y-m-d',
+                'after_or_equal:'.today()->subDays(7)->toDateString(), 'before_or_equal:today'],
+            'fecha_pedido' => ['required_with:no_pedido', 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'no_pedido' => ['required_without:no_factura', 'required_with:fecha_pedido', 'nullable', 'string', 'max:50'],
             'consolidados' => ['nullable', 'array', 'max:200'],
             'consolidados.*' => ['required', 'integer', 'distinct'],
             'fecha_ingreso' => ['nullable', 'date', 'before_or_equal:now'],
-            'no_factura' => ['required', 'string', 'max:50'],
+            'no_factura' => ['required_with:fecha_compra', 'required_without:no_pedido', 'nullable', 'string', 'max:50'],
             'proveedor_tipo' => ['required', 'in:existente,nuevo'],
             'proveedor_id' => ['required_if:proveedor_tipo,existente', 'nullable', 'exists:proveedores,id'],
             'proveedor_nombre' => ['required_if:proveedor_tipo,nuevo', 'nullable', 'string', 'max:150'],
@@ -158,6 +170,10 @@ class CompraController extends Controller
             'producto_descripcion.*' => ['nullable', 'string', 'max:10000'],
             'cantidad' => ['required', 'array', 'list'],
             'cantidad.*' => ['required', 'integer', 'min:1', 'max:10000'],
+            'recibida' => ['nullable', 'array', 'list', 'max:100'],
+            'recibida.*' => ['nullable', 'integer', 'between:0,10000'],
+            'recepcion_estimada' => ['nullable', 'array', 'list', 'max:100'],
+            'recepcion_estimada.*' => ['nullable', 'date_format:Y-m-d'],
             'precio_unitario' => ['required', 'array', 'list'],
             'precio_unitario.*' => ['required', 'regex:/^\d{1,10}(?:\.\d{1,2})?$/'],
             'pdfs' => ['nullable', 'array', 'max:10'],
@@ -209,8 +225,11 @@ class CompraController extends Controller
                 $proveedorId = $this->proveedor($data);
                 $compraId = DB::table('compras')->insertGetId([
                     'bodega_id' => $bodega->id,
-                    'fecha_compra' => $data['fecha_compra'],
-                    'no_factura' => $data['no_factura'],
+                    'responsable_id' => $request->user()->id,
+                    'fecha_compra' => $data['fecha_compra'] ?? null,
+                    'no_factura' => $data['no_factura'] ?? null,
+                    'fecha_pedido' => $data['fecha_pedido'] ?? null,
+                    'no_pedido' => $data['no_pedido'] ?? null,
                     'proveedor_id' => $proveedorId,
                     'forma_pago' => $data['forma_pago'],
                     'proyecto' => $data['proyecto'] ?? null,
@@ -235,7 +254,7 @@ class CompraController extends Controller
                 }
 
                 $detalles = [];
-                $ingreso = isset($data['fecha_ingreso']) ? \Illuminate\Support\Carbon::parse($data['fecha_ingreso']) : now();
+                $ingreso = isset($data['fecha_ingreso']) ? Carbon::parse($data['fecha_ingreso']) : now();
                 foreach ($lineas as $linea) {
                     $codigo = $linea['codigo'];
                     if ($linea['nuevo']) {
@@ -249,28 +268,21 @@ class CompraController extends Controller
                         throw ValidationException::withMessages(['producto_codigo' => "El producto {$codigo} no está en el catálogo."]);
                     }
 
-                    $detalles[bin2hex($codigo)] = DB::table('compra_detalles')->insertGetId([
+                    $detalle = [
                         'compra_id' => $compraId,
                         'producto_codigo' => $codigo,
                         'cantidad' => $linea['cantidad'],
+                        'cantidad_recibida' => 0,
+                        'recepcion_estimada' => $linea['estimada'],
                         'precio_unitario' => $this->decimal($linea['precio']),
                         'valor_total' => $this->decimal($linea['cantidad'] * $linea['precio']),
                         'created_at' => now(),
                         'updated_at' => now(),
-                    ]);
-
-                    $this->stockService->incrementar((int) $bodega->id, $codigo, $linea['cantidad'], $linea['precio'] / 100, $ingreso);
-
-                    DB::table('movimientos')->insert([
-                        'producto_codigo' => $codigo,
-                        'bodega_destino_id' => $bodega->id,
-                        'tipo_movimiento' => 'Entrada',
-                        'cantidad' => $linea['cantidad'],
-                        'fecha' => $ingreso,
-                        'user_id' => $request->user()->id,
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]);
+                    ];
+                    $detalle['id'] = $detalles[bin2hex($codigo)] = DB::table('compra_detalles')->insertGetId($detalle);
+                    if ($linea['recibida'] > 0) {
+                        $this->recepciones->registrar((object) $detalle, (int) $bodega->id, $request->user(), $linea['recibida'], $ingreso);
+                    }
                 }
 
                 foreach ($adjuntos as $adjunto) {
@@ -287,7 +299,10 @@ class CompraController extends Controller
                 }
                 $campos->guardar('compras', $compraId, $valores);
                 $this->inventario->registrar($alcance, $permiso, $compraId);
-                app(Auditoria::class)->registrar('compras', 'registrar', $compraId, null, ['bodega_id' => $bodega->id, 'lineas' => count($lineas)]);
+                app(Auditoria::class)->registrar('compras', isset($data['no_pedido']) ? 'registrar_pedido' : 'registrar', $compraId, null, ['bodega_id' => $bodega->id, 'lineas' => count($lineas),
+                    'recibidas' => array_sum(array_column($lineas, 'recibida')),
+                    'pendientes' => array_sum(array_column($lineas, 'cantidad')) - array_sum(array_column($lineas, 'recibida'))]);
+                $this->registrarCompraCompleta($compraId);
                 if ($consolidados->isNotEmpty()) {
                     DB::afterCommit(fn () => $consolidados->each(fn ($consolidado) => app(NotificacionService::class)->safeAction(
                         fn ($servicio) => $servicio->notificarCompraVinculada($consolidado, $request->user(), $compraId)
@@ -298,13 +313,17 @@ class CompraController extends Controller
         } catch (UniqueConstraintViolationException $e) {
             $proveedor = $data['proveedor_tipo'] === 'existente' ? $data['proveedor_id']
                 : DB::table('proveedores')->where('nombre', $this->nombreProveedor($data['proveedor_nombre']))->value('id');
-            $registrada = DB::table('compras')->where('proveedor_id', $proveedor)->where('no_factura', $data['no_factura'])->value('id');
+            $registrada = DB::table('compras')->where('proveedor_id', $proveedor)->where(function ($q) use ($data) {
+                $q->whereRaw('1 = 0')
+                    ->when(isset($data['no_factura']), fn ($r) => $r->orWhere('no_factura', $data['no_factura']))
+                    ->when(isset($data['no_pedido']), fn ($r) => $r->orWhere('no_pedido', $data['no_pedido']));
+            })->value('id');
             if (!$registrada) {
                 throw ValidationException::withMessages(['producto_codigo' => 'Un producto ya fue registrado. Selecciónalo del catálogo y vuelve a intentar.']);
             }
 
             return app(Permisos::class)->ruta($request->user(), $prefijo.'.compras.show')
-                ? redirect()->route($prefijo . '.compras.show', $registrada)->with('info', 'La factura ya fue registrada.')
+                ? redirect()->route($prefijo . '.compras.show', $registrada)->with('info', 'La compra ya fue registrada.')
                 : redirect()->route($prefijo . '.compras.create')
                 ->with('info', 'La factura ya fue registrada. Revisa los detalles de la compra existente.');
         } finally {
@@ -315,15 +334,17 @@ class CompraController extends Controller
             }
         }
 
-        app(NotificacionService::class)->safeAction(
-            fn (NotificacionService $service) => $service->notificarMovimientoInventario(
-                $bodega, $request->user(), 'La compra #' . $compra . ' registró una entrada en ' . $bodega->nombre . '.', (string) $compra
-            )
-        );
+        $recibidas = array_sum(array_column($lineas, 'recibida'));
+        if ($recibidas > 0) {
+            $this->notificarRecepcion($request, $bodega, $compra);
+        }
+        $mensaje = $recibidas === 0
+            ? 'Compra registrada. Sus productos están pendientes de recepción.'
+            : 'Compra registrada. Las unidades recibidas ingresaron a bodega central.';
 
         return redirect()->route(app(Permisos::class)->ruta($request->user(), $prefijo.'.compras.index')
             ? $prefijo.'.compras.index' : $prefijo.'.compras.create')
-            ->with('success', 'Compra registrada y entrada aplicada a inventario (Bodega Principal).');
+            ->with('success', $mensaje);
     }
 
     private function lineasCompra(array $data): array
@@ -335,6 +356,11 @@ class CompraController extends Controller
             }
         }
 
+        foreach (['recibida', 'recepcion_estimada'] as $campo) {
+            if (isset($data[$campo]) && array_keys($data[$campo]) !== $indices) {
+                throw ValidationException::withMessages([$campo => 'Los datos deben corresponder a cada línea de compra.']);
+            }
+        }
         $total = 0;
         $lineas = [];
         foreach ($indices as $i) {
@@ -369,12 +395,21 @@ class CompraController extends Controller
             [$enteros, $fraccion] = array_pad(explode('.', (string) $data['precio_unitario'][$i], 2), 2, '');
             $precio = (int) $enteros * 100 + (int) str_pad($fraccion, 2, '0');
             $cantidad = (int) $data['cantidad'][$i];
+            $recibida = (int) ($data['recibida'][$i] ?? (isset($data['no_factura']) ? $cantidad : 0));
+            $estimada = $data['recepcion_estimada'][$i] ?? null;
+            if ($recibida > $cantidad) {
+                throw ValidationException::withMessages(["recibida.{$i}" => 'La recepción no puede superar la cantidad facturada.']);
+            }
+            if ($recibida < $cantidad && $estimada === null) {
+                throw ValidationException::withMessages(["recepcion_estimada.{$i}" => 'Indica la fecha estimada de las unidades pendientes.']);
+            }
             $total += $precio * $cantidad;
             if ($total > 999999999999) {
                 throw ValidationException::withMessages(['precio_unitario' => 'El total supera el máximo permitido por factura.']);
             }
 
-            $lineas[$clave] = ['codigo' => $codigo, 'nuevo' => $catalogo, 'cantidad' => $cantidad, 'precio' => $precio, 'indice' => $i];
+            $lineas[$clave] = ['codigo' => $codigo, 'nuevo' => $catalogo, 'cantidad' => $cantidad, 'precio' => $precio, 'indice' => $i,
+                'recibida' => $recibida, 'estimada' => $recibida < $cantidad ? $estimada : null];
         }
 
         ksort($lineas, SORT_STRING);
@@ -473,8 +508,138 @@ class CompraController extends Controller
         $conciliar = $consolidados->isNotEmpty() && !$compra->distribucion_confirmada_en && $this->inventario->tiene($usuario, 'compras.conciliar');
         $pendientes = $conciliar ? $this->plan->avance($consolidados)->keyBy(fn ($fila) => $fila['consolidado_id'].'|'.$fila['codigo']) : collect();
 
+        $recepciones = DB::table('compra_recepciones as r')->join('users as u', 'u.id', '=', 'r.user_id')
+            ->whereIn('r.compra_detalle_id', $detalles->pluck('id'))->orderBy('r.recibida_en')->orderBy('r.id')
+            ->get(['r.*', 'u.name as responsable'])->groupBy('compra_detalle_id');
+        $puedeRecibir = $compra->bodega_id && $this->inventario->alcances($usuario, 'compras.recibir')
+            ->contains(fn ($alcance) => $alcance->contiene([(int) $compra->bodega_id]));
+        $puedeProgramar = $compra->bodega_id && $this->inventario->alcances($usuario, 'compras.programar')
+            ->contains(fn ($alcance) => $alcance->contiene([(int) $compra->bodega_id]));
+
+        $puedeFacturar = $compra->no_factura === null && $compra->bodega_id
+            && $this->inventario->buscar($usuario, 'compras.crear', [(int) $compra->bodega_id]) !== null;
+
         return view('admin.compras.show', compact('compra', 'detalles', 'archivos', 'tablaCampos', 'consolidados', 'puedeVerConsolidado',
-            'distribucion', 'conciliar', 'pendientes'));
+            'distribucion', 'conciliar', 'pendientes', 'recepciones', 'puedeRecibir', 'puedeProgramar', 'puedeFacturar'));
+    }
+
+    public function facturar(Request $request, int $compra)
+    {
+        $datos = $request->validate([
+            'no_factura' => ['required', 'string', 'max:50'], 'fecha_compra' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'factura_pdf' => ['nullable', 'file', 'mimes:pdf', 'max:10240'],
+        ]);
+        $actual = $this->facturasAutorizadas('compras.crear')->where('c.id', $compra)->first(['c.id']) ?? abort(404);
+        $archivo = $request->file('factura_pdf');
+        $ruta = $archivo ? DocumentoPrivado::guardar($archivo, 'compras') : null;
+        $guardado = false;
+        try {
+            $guardado = DB::transaction(function () use ($actual, $datos, $ruta, $archivo) {
+                $fila = $this->facturasAutorizadas('compras.crear')->where('c.id', $actual->id)->lockForUpdate()->first(['c.*']) ?? abort(404);
+                $alcance = $this->inventario->autorizar(auth()->user(), 'compras.crear', [(int) $fila->bodega_id], bloquear: true);
+                if ($fila->no_factura !== null || $fila->no_pedido === null) {
+                    throw ValidationException::withMessages(['no_factura' => 'Solo puedes adjuntar una factura a un pedido pendiente de facturar.']);
+                }
+                DB::table('compras')->where('id', $fila->id)->update([
+                    'no_factura' => $datos['no_factura'], 'fecha_compra' => $datos['fecha_compra'], 'updated_at' => now(),
+                ]);
+                if ($ruta !== null) {
+                    DB::table('compra_archivos')->insert([
+                        'compra_id' => $fila->id, 'ruta' => $ruta, 'nombre_original' => $archivo->getClientOriginalName(),
+                        'mime' => $archivo->getMimeType(), 'tamano' => $archivo->getSize(), 'created_at' => now(), 'updated_at' => now(),
+                    ]);
+                }
+                $this->inventario->registrar($alcance, 'compras.crear', $fila->id);
+                app(Auditoria::class)->registrar('compras', 'adjuntar_factura', $fila->id, ['estado' => 'pedido'],
+                    ['estado' => 'facturado', 'no_factura' => $datos['no_factura'], 'fecha_compra' => $datos['fecha_compra']]);
+
+                return true;
+            }, 3);
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['no_factura' => 'El proveedor ya tiene una compra con ese número de factura.']);
+        } finally {
+            if (!$guardado && $ruta !== null) {
+                DocumentoPrivado::descartar($ruta);
+            }
+        }
+
+        return back()->with('success', 'Factura asociada al pedido.');
+    }
+
+    public function recibir(Request $request, int $compra)
+    {
+        $datos = $request->validate([
+            'solicitud_id' => ['required', 'uuid'],
+            'detalle_id' => ['required', 'integer'],
+            'cantidad' => ['required', 'integer', 'between:1,10000'],
+            'recibida_en' => ['required', 'date', 'before_or_equal:now'],
+            'observaciones' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $bodega = DB::transaction(function () use ($request, $compra, $datos) {
+            [$factura, $detalle] = $this->lineaPendiente($compra, $datos['detalle_id'], 'compras.recibir');
+            SolicitudInventarioService::registrar('recepcion_compra', $datos['solicitud_id']);
+            $this->recepciones->registrar($detalle, (int) $factura->bodega_id, $request->user(), (int) $datos['cantidad'],
+                Carbon::parse($datos['recibida_en']), $datos['observaciones'] ?? null);
+            $this->registrarCompraCompleta($compra);
+
+            return Bodega::findOrFail($factura->bodega_id);
+        }, 3);
+        $this->notificarRecepcion($request, $bodega, $compra);
+
+        return back()->with('success', 'Recepción registrada y existencias actualizadas.');
+    }
+
+    public function programar(Request $request, int $compra)
+    {
+        $datos = $request->validate([
+            'detalle_id' => ['required', 'integer'],
+            'recepcion_estimada' => ['required', 'date_format:Y-m-d'],
+            'motivo' => ['required', 'string', 'max:1000'],
+        ]);
+        DB::transaction(function () use ($compra, $datos) {
+            [, $detalle] = $this->lineaPendiente($compra, $datos['detalle_id'], 'compras.programar');
+            if ($detalle->recepcion_estimada === $datos['recepcion_estimada']) {
+                return;
+            }
+            DB::table('compra_detalles')->where('id', $detalle->id)->update([
+                'recepcion_estimada' => $datos['recepcion_estimada'], 'updated_at' => now(),
+            ]);
+            app(Auditoria::class)->registrar('compras', 'reprogramar_recepcion', $compra, ['fecha' => $detalle->recepcion_estimada],
+                ['detalle_id' => $detalle->id, 'fecha' => $datos['recepcion_estimada'], 'motivo' => $datos['motivo']]);
+        }, 3);
+
+        return back()->with('success', 'Fecha estimada actualizada.');
+    }
+
+    private function registrarCompraCompleta(int $compra): void
+    {
+        if (!DB::table('compra_detalles')->where('compra_id', $compra)->whereColumn('cantidad_recibida', '<', 'cantidad')->exists()) {
+            app(Auditoria::class)->registrar('compras', 'recepcion_completa', $compra, ['estado' => 'recepcion_pendiente'],
+                ['estado' => 'recibida']);
+        }
+    }
+
+    private function lineaPendiente(int $compra, int $detalle, string $permiso): array
+    {
+        $factura = $this->facturasAutorizadas($permiso)->where('c.id', $compra)->lockForUpdate()->first(['c.*']) ?? abort(404);
+        $alcance = $this->inventario->autorizar(auth()->user(), $permiso, [(int) $factura->bodega_id], bloquear: true);
+        $linea = DB::table('compra_detalles')->where('compra_id', $factura->id)->where('id', $detalle)->lockForUpdate()->first() ?? abort(404);
+        if ($linea->cantidad_recibida === null || $linea->cantidad_recibida >= $linea->cantidad) {
+            throw ValidationException::withMessages(['cantidad' => 'Esta línea no tiene unidades pendientes.']);
+        }
+        $this->inventario->registrar($alcance, $permiso, $compra);
+
+        return [$factura, $linea];
+    }
+
+    private function notificarRecepcion(Request $request, Bodega $bodega, int $compra): void
+    {
+        app(NotificacionService::class)->safeAction(
+            fn (NotificacionService $service) => $service->notificarMovimientoInventario(
+                $bodega, $request->user(), 'La compra #'.$compra.' registró una entrada en '.$bodega->nombre.'.', (string) $compra
+            )
+        );
     }
 
     public function conciliar(Request $request, string $compra)

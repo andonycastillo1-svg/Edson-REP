@@ -9,3 +9,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('inventario:recordar-entregas')->everyFifteenMinutes()->withoutOverlapping();
+
+Schedule::command('compras:recordar-recepciones')->dailyAt('07:00')->withoutOverlapping();

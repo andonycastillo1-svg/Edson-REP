@@ -11,6 +11,10 @@ use App\Models\User;
 use App\Services\ConsolidacionInspecciones;
 use App\Services\DetalleConsolidado;
 use App\Services\FlujoAcceso;
+use App\Services\EvidenciaRequerimiento;
+use App\Services\DocumentoPrivado;
+use App\Models\FotoInspeccion;
+use App\Sistema\Permisos;
 use App\Services\PlanCompras;
 use App\Services\RegionesCoordinacion;
 use Illuminate\Http\Request;
@@ -90,9 +94,20 @@ class ConsolidadoController extends Controller
     {
         $usuario = $request->user();
         $consolidado = $this->acceso->consolidados($usuario)->with(['corte', 'coordinador', 'aprobador', 'inspecciones.supervisor',
-            'inspecciones.colaborador', 'inspecciones.region', 'inspecciones.lineas', 'participantes.colaborador', 'participantes.region',
-            'participantes.necesidades' => fn ($q) => $q->with('producto')->withCount('asignaciones'),
+            'inspecciones.colaborador', 'inspecciones.region', 'inspecciones.lineas', 'inspecciones.fotos.responsable', 'participantes.colaborador', 'participantes.region',
+            'participantes.necesidades' => fn ($q) => $q->with('producto', 'fotos.responsable')->withCount('asignaciones'),
             'lineas.producto', 'eventos.user'])->findOrFail($consolidado);
+        if ($consolidado->captura_directa && $consolidado->estado === 'aprobado' && $this->acceso->puede($usuario, 'compras')
+            && !$consolidado->eventos->contains('accion', 'recibir_central')) {
+            DB::transaction(function () use ($usuario, $consolidado) {
+                $fila = $this->acceso->consolidados($usuario)->lockForUpdate()->findOrFail($consolidado->id);
+                if ($fila->estado === 'aprobado' && !$fila->eventos()->where('accion', 'recibir_central')->exists()) {
+                    $this->consolidacion->evento($fila, $usuario, 'recibir_central', null,
+                        ['estado' => ['antes' => 'aprobado', 'nuevo' => 'aprobado']]);
+                }
+            }, 3);
+            $consolidado->load('eventos.user');
+        }
         $acciones = collect(self::TRANSICIONES)->filter(fn ($regla) => in_array($consolidado->estado, $regla[1], true)
             && $this->acceso->puede($usuario, $regla[0])
             && $this->acceso->consolidados($usuario, $regla[0])->whereKey($consolidado->id)->exists())->keys()->diff(['revisar', 'devolver']);
@@ -117,12 +132,15 @@ class ConsolidadoController extends Controller
             ->join('compra_detalles as cd', 'cd.id', '=', 'd.compra_detalle_id')
             ->join('compras as c', 'c.id', '=', 'cd.compra_id')->where('l.consolidado_id', $consolidado->id)
             ->orderBy('c.fecha_compra')->orderBy('c.id')
-            ->get(['l.producto_codigo', 'c.id', 'c.no_factura', 'd.cantidad'])->groupBy('producto_codigo') : collect();
+            ->get(['l.producto_codigo', 'c.id', 'c.no_factura', 'c.no_pedido', 'd.cantidad'])->groupBy('producto_codigo') : collect();
 
         $puedeCerrarCompra = $acciones->contains('cerrar') && $this->plan->puedeCerrar($consolidado);
 
+        $evidenciaPendiente = $consolidado->captura_directa && config('flujo.evidencia_por_costo') && $acciones->contains('aprobar')
+            ? app(EvidenciaRequerimiento::class)->faltantes($consolidado) : ['costos' => [], 'fotos' => []];
+
         return view('flujo.consolidado', compact('consolidado', 'acciones', 'productos', 'vista', 'editar', 'facturas',
-            'facturasPorProducto', 'constancias', 'seguimiento', 'puedeCerrarCompra', 'puedeAgregar', 'candidatos'));
+            'facturasPorProducto', 'constancias', 'seguimiento', 'puedeCerrarCompra', 'puedeAgregar', 'candidatos', 'evidenciaPendiente'));
     }
 
     public function colaboradores(Request $request, int $consolidado)
@@ -139,7 +157,18 @@ class ConsolidadoController extends Controller
             ->header('Cache-Control', 'private, no-store');
     }
 
-    public function transicion(Request $request, int $consolidado, string $accion)
+    public function foto(Request $request, int $consolidado, int $foto)
+    {
+        $this->acceso->autorizar($request->user(), 'fotografias');
+        $fila = $this->acceso->consolidados($request->user())->findOrFail($consolidado);
+        $archivo = FotoInspeccion::whereKey($foto)->where(fn ($q) => $q
+            ->whereIn('inspeccion_id', $fila->inspecciones()->select('inspecciones.id'))
+            ->orWhereHas('necesidad.participante', fn ($p) => $p->where('consolidado_id', $fila->id)))->firstOrFail();
+
+        return DocumentoPrivado::responder($archivo->ruta, $archivo->nombre);
+    }
+
+    public function transicion(Request $request, int $consolidado, string $accion, EvidenciaRequerimiento $evidencia)
     {
         abort_if($accion === 'corregir', 403);
         [$permiso, $estados, $destino] = self::TRANSICIONES[$accion] ?? abort(404);
@@ -156,75 +185,132 @@ class ConsolidadoController extends Controller
             'producto_codigo' => ['nullable', 'string', 'exists:productos,codigo', 'required_with:cantidad_nueva'],
             'cantidad_nueva' => ['nullable', 'required_with:producto_codigo', ...$cantidadEntera],
             'version' => ['required', 'integer', 'min:1'],
+            'fotos_ajuste' => ['nullable', 'array', 'max:30', Rule::prohibitedIf($accion !== 'ajustar')],
+            'fotos_ajuste.*' => EvidenciaRequerimiento::IMAGEN,
+            'excepcion_costo' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        DB::transaction(function () use ($usuario, $consolidado, $accion, $permiso, $estados, $destino, $datos) {
-            $fila = $this->acceso->consolidados($usuario, $permiso)->whereKey($consolidado)->lockForUpdate()->firstOrFail();
-            $version = (int) $fila->eventos()->max('id');
-            if (!in_array($fila->estado, $estados, true) || (int) $datos['version'] !== $version) {
-                throw ValidationException::withMessages(['estado' => 'El consolidado cambió. Abre el detalle y revisa la versión vigente.']);
+        $archivos = [];
+        try {
+            if ($request->hasFile('fotos_ajuste')) {
+                $origen = $this->acceso->consolidados($usuario, $permiso)->findOrFail($consolidado);
+                abort_unless($origen->captura_directa && config('flujo.evidencia_por_costo'), 422);
+                foreach ($request->file('fotos_ajuste') as $id => $foto) {
+                    $archivos[$id] = $evidencia->guardar($foto, $usuario);
+                }
             }
-            if ($accion === 'reabrir' && ($fila->constancias()->exists() ||
-                DB::table('compra_consolidado')->where('consolidado_id', $fila->id)->exists() ||
-                $fila->participantes()->whereHas('necesidades.asignaciones')->exists())) {
-                throw ValidationException::withMessages(['estado' => 'Una constancia, compra o asignación vinculada conserva esta aprobación.']);
-            }
-            if ($accion === 'cerrar' && !$this->plan->puedeCerrar($fila, bloquear: true)) {
-                throw ValidationException::withMessages(['estado' => 'Completa la cobertura y concilia las facturas antes de cerrar compras. Si usarás existencias de central, guárdalas en el plan.']);
-            }
-            $cambios = ['estado' => ['antes' => $fila->estado, 'nuevo' => $destino ?? $fila->estado]];
-            if (in_array($accion, ['enviar', 'revisar', 'preparar_detalle', 'ajustar', 'aprobar', 'devolver', 'reasignar'], true)) {
-                $ids = $fila->inspecciones()->pluck('inspecciones.region_id')->merge($fila->participantes()->pluck('region_id'));
-                $puedeCambiar = $accion === 'reasignar' || ($accion === 'enviar' && $fila->estado === 'borrador');
-                $eleccion = $puedeCambiar ? ($datos['coordinador_id'] ?? null) : (int) $fila->coordinador_id;
-                try {
-                    $elegido = $this->regiones->resolver($ids, bloquear: true, eleccion: $eleccion);
-                } catch (ValidationException $e) {
-                    if (!$puedeCambiar) {
-                        throw ValidationException::withMessages(['estado' => 'La responsabilidad regional cambió. Administración debe reasignar el consolidado.']);
+            DB::transaction(function () use ($usuario, $consolidado, $accion, $permiso, $estados, $destino, $datos, $evidencia, $archivos) {
+                $fila = $this->acceso->consolidados($usuario, $permiso)->whereKey($consolidado)->lockForUpdate()->firstOrFail();
+                $version = (int) $fila->eventos()->max('id');
+                if (!in_array($fila->estado, $estados, true) || (int) $datos['version'] !== $version) {
+                    throw ValidationException::withMessages(['estado' => 'El consolidado cambió. Abre el detalle y revisa la versión vigente.']);
+                }
+                if ($accion === 'reabrir' && ($fila->corte_id && $fila->captura_directa || $fila->constancias()->exists() ||
+                    DB::table('compra_consolidado')->where('consolidado_id', $fila->id)->exists() ||
+                    $fila->participantes()->whereHas('necesidades.asignaciones')->exists())) {
+                    throw ValidationException::withMessages(['estado' => 'Una constancia, compra o asignación vinculada conserva esta aprobación.']);
+                }
+                if ($accion === 'cerrar' && !$this->plan->puedeCerrar($fila, bloquear: true)) {
+                    throw ValidationException::withMessages(['estado' => 'Completa la cobertura y concilia las facturas antes de cerrar compras. Si usarás existencias de central, guárdalas en el plan.']);
+                }
+                $cambios = ['estado' => ['antes' => $fila->estado, 'nuevo' => $destino ?? $fila->estado]];
+                if (in_array($accion, ['enviar', 'revisar', 'preparar_detalle', 'ajustar', 'aprobar', 'devolver', 'reasignar'], true)) {
+                    $ids = $fila->inspecciones()->pluck('inspecciones.region_id')->merge($fila->participantes()->pluck('region_id'));
+                    $puedeCambiar = $accion === 'reasignar' || ($accion === 'enviar' && $fila->estado === 'borrador');
+                    $eleccion = $puedeCambiar ? ($datos['coordinador_id'] ?? null) : (int) $fila->coordinador_id;
+                    try {
+                        $elegido = $this->regiones->resolver($ids, bloquear: true, eleccion: $eleccion);
+                    } catch (ValidationException $e) {
+                        if (!$puedeCambiar) {
+                            throw ValidationException::withMessages(['estado' => 'La responsabilidad regional cambió. Administración debe reasignar el consolidado.']);
+                        }
+                        throw $e;
                     }
-                    throw $e;
-                }
-                if ((int) $elegido->id !== (int) $fila->coordinador_id) {
-                    $cambios['coordinador'] = ['antes' => $fila->coordinador_id, 'nuevo' => $elegido->id];
-                    $fila->coordinador_id = $elegido->id;
-                } elseif ($accion === 'reasignar') {
-                    throw ValidationException::withMessages(['estado' => 'El consolidado ya tiene el responsable regional vigente.']);
-                }
-                if (in_array($permiso, ['revisar', 'ajustar', 'aprobar'], true)) {
-                    $regiones = $this->acceso->regionesRevision($usuario, $fila, $permiso);
-                }
-                if (in_array($accion, ['ajustar', 'aprobar', 'preparar_detalle'], true)) {
-                    $this->detalle->inicializar($fila);
-                }
-                if ($accion === 'ajustar') {
-                    if (empty($datos['participante_id']) && blank($datos['colaborador_codigo'] ?? null)) {
-                        throw ValidationException::withMessages(['colaborador_codigo' => 'Selecciona un colaborador para registrar el ajuste.']);
+                    if ((int) $elegido->id !== (int) $fila->coordinador_id) {
+                        $cambios['coordinador'] = ['antes' => $fila->coordinador_id, 'nuevo' => $elegido->id];
+                        $fila->coordinador_id = $elegido->id;
+                    } elseif ($accion === 'reasignar') {
+                        throw ValidationException::withMessages(['estado' => 'El consolidado ya tiene el responsable regional vigente.']);
                     }
-                    if (empty($datos['participante_id'])) {
-                        $this->acceso->consolidados($usuario, 'agregar_colaboradores')->whereKey($fila->id)->firstOrFail();
-                        $regiones = array_intersect($regiones, $this->acceso->regionesRevision($usuario, $fila, 'agregar_colaboradores'));
+                    if (in_array($permiso, ['revisar', 'ajustar', 'aprobar'], true)) {
+                        $regiones = $this->acceso->regionesRevision($usuario, $fila, $permiso);
                     }
-                    $cambios['productos'] = $this->detalle->ajustar($fila, $usuario, $datos, collect($regiones));
-                } elseif (filled($datos['cantidades'] ?? null) || filled($datos['producto_codigo'] ?? null)) {
-                    throw ValidationException::withMessages(['cantidades' => 'Guarda los ajustes por colaborador antes de cambiar el estado.']);
+                    if (in_array($accion, ['ajustar', 'aprobar', 'preparar_detalle'], true)) {
+                        $this->detalle->inicializar($fila);
+                    }
+                    if ($accion === 'ajustar') {
+                        if (empty($datos['participante_id']) && blank($datos['colaborador_codigo'] ?? null)) {
+                            throw ValidationException::withMessages(['colaborador_codigo' => 'Selecciona un colaborador para registrar el ajuste.']);
+                        }
+                        if (empty($datos['participante_id'])) {
+                            $this->acceso->consolidados($usuario, 'agregar_colaboradores')->whereKey($fila->id)->firstOrFail();
+                            $regiones = array_intersect($regiones, $this->acceso->regionesRevision($usuario, $fila, 'agregar_colaboradores'));
+                        }
+                        $cambios['productos'] = $this->detalle->ajustar($fila, $usuario, $datos, collect($regiones));
+                        if ($fila->captura_directa && config('flujo.evidencia_por_costo')) {
+                            $this->registrarFotosAjuste($fila, $datos, $archivos);
+                            $modificados = collect($cambios['productos'])->filter(fn ($cambio) => ($cambio['nuevo'] ?? 0) > 0)
+                                ->map(fn ($cambio) => $cambio['colaborador'].' · '.$cambio['producto']);
+                            $faltan = $modificados->intersect($evidencia->faltantes($fila)['fotos']);
+                            if ($faltan->isNotEmpty()) {
+                                throw ValidationException::withMessages(['fotos_ajuste' => 'Adjunta una foto del artículo actual para '.$faltan->implode(', ').'.']);
+                            }
+                        }
+                    } elseif (filled($datos['cantidades'] ?? null) || filled($datos['producto_codigo'] ?? null)) {
+                        throw ValidationException::withMessages(['cantidades' => 'Guarda los ajustes por colaborador antes de cambiar el estado.']);
+                    }
                 }
+                if ($destino !== null) {
+                    $fila->estado = $destino;
+                }
+                if ($accion === 'aprobar') {
+                    if ($fila->captura_directa && config('flujo.evidencia_por_costo')) {
+                        $faltantes = $evidencia->faltantes($fila);
+                        if ($faltantes['fotos'] !== []) {
+                            throw ValidationException::withMessages(['fotos_ajuste' => 'Faltan fotografías de '.implode(', ', $faltantes['fotos']).'.']);
+                        }
+                        if ($faltantes['costos'] !== []) {
+                            if (!app(Permisos::class)->permite($usuario, 'flujo.evidencia_excepcion') || blank($datos['excepcion_costo'] ?? null)) {
+                                throw ValidationException::withMessages(['excepcion_costo' => 'Acredita el costo mediante la factura o solicita una excepción documentada para '.implode(', ', $faltantes['costos']).'.']);
+                            }
+                            $cambios['excepcion_costo'] = ['productos' => $faltantes['costos'], 'motivo' => $datos['excepcion_costo']];
+                        }
+                    }
+                    $fila->aprobado_por = $usuario->id;
+                    $fila->aprobado_en = now();
+                } elseif ($accion === 'reabrir') {
+                    $fila->aprobado_por = null;
+                    $fila->aprobado_en = null;
+                    $fila->plan_compra = null;
+                }
+                $fila->save();
+                $this->consolidacion->evento($fila, $usuario, $accion, $datos['nota'] ?? null, $cambios);
+            }, 3);
+        } catch (\Throwable $error) {
+            foreach ($archivos as $archivo) {
+                DocumentoPrivado::descartar($archivo['ruta']);
             }
-            if ($destino !== null) {
-                $fila->estado = $destino;
-            }
-            if ($accion === 'aprobar') {
-                $fila->aprobado_por = $usuario->id;
-                $fila->aprobado_en = now();
-            } elseif ($accion === 'reabrir') {
-                $fila->aprobado_por = null;
-                $fila->aprobado_en = null;
-                $fila->plan_compra = null;
-            }
-            $fila->save();
-            $this->consolidacion->evento($fila, $usuario, $accion, $datos['nota'] ?? null, $cambios);
-        }, 3);
+            throw $error;
+        }
 
         return back()->with('success', $accion === 'cerrar' ? 'Compras cerradas. Las entregas se registran por separado.' : 'Consolidado actualizado.');
+    }
+    private function registrarFotosAjuste(Consolidado $consolidado, array $datos, array $archivos): void
+    {
+        if ($archivos === []) {
+            return;
+        }
+        $personas = $consolidado->participantes();
+        $persona = isset($datos['participante_id']) ? $personas->findOrFail($datos['participante_id'])
+            : $personas->where('colaborador_codigo', $datos['colaborador_codigo'])->firstOrFail();
+        foreach ($archivos as $id => $archivo) {
+            $consulta = $persona->necesidades()->where('cantidad', '>', 0);
+            $necesidad = $id === 'nuevo' ? $consulta->where('producto_codigo', $datos['producto_codigo'] ?? null)->first()
+                : $consulta->find($id);
+            if (!$necesidad) {
+                throw ValidationException::withMessages(['fotos_ajuste' => 'Vincula la fotografía a un producto solicitado de este colaborador.']);
+            }
+            $necesidad->fotos()->create(array_replace($archivo, ['producto_codigo' => $necesidad->producto_codigo]));
+        }
     }
 }

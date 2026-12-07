@@ -46,8 +46,24 @@ class AccesoCustodia
 
     public function puedeConfirmar(User $usuario, Collection $asignaciones): bool
     {
-        return $asignaciones->isNotEmpty() && $this->inventario->buscar($usuario, 'asignaciones.confirmar_recepcion',
+        return $asignaciones->isNotEmpty() && ($this->inventario->buscar($usuario, 'asignaciones.confirmar_recepcion',
             $asignaciones->pluck('bodega_id')->unique()->all(), $asignaciones->map(fn ($fila) => $fila->colaborador?->region_id)->unique()->all(),
-            $asignaciones->pluck('user_id')->unique()->all()) !== null;
+            $asignaciones->pluck('user_id')->unique()->all()) !== null
+            || $this->confirmacionRegional($usuario, $asignaciones) !== null);
+    }
+    public function confirmacionRegional(User $usuario, Collection $asignaciones, bool $bloquear = false): ?AlcanceInventario
+    {
+        if ($asignaciones->isEmpty() || !app(\App\Sistema\Permisos::class)->permite($usuario, 'asignaciones.confirmar_recepcion')) {
+            return null;
+        }
+        $asignaciones->loadMissing('despachoLinea.despacho');
+        $lineas = $asignaciones->pluck('despachoLinea')->filter();
+        if ($lineas->count() !== $asignaciones->count() || $lineas->contains(fn ($linea) => $linea->condicion !== 'recibido')
+            || $lineas->pluck('despacho_id')->unique()->count() !== 1) {
+            return null;
+        }
+        $despacho = $lineas->first()->despacho;
+
+        return $this->inventario->buscar($usuario, 'despachos.recibir', [(int) $despacho->bodega_destino_id], [(int) $despacho->region_id], bloquear: $bloquear);
     }
 }

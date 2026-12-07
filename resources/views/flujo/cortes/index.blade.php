@@ -1,5 +1,8 @@
 <x-sistema.pagina titulo="Historial de cortes" :volver="route('flujo.inspecciones.index')">
-    <x-slot:acciones><a class="ui-btn-primary" href="{{ route('flujo.cortes.create') }}">Nuevo corte</a></x-slot:acciones>
+    <x-slot:acciones>
+        <x-ui.accion :href="route('flujo.cortes.aprobados')" variante="primaria">Nuevo corte</x-ui.accion>
+        <x-ui.accion :href="route('flujo.cortes.create')">Agrupar inspecciones anteriores</x-ui.accion>
+    </x-slot:acciones>
     <x-sistema.panel>
         <nav class="flujo-nav mb-3" aria-label="Filtrar cortes por estado">
             @foreach(['' => 'Todos', ...\App\Models\CorteRequerimiento::ESTADOS] as $estado => $etiqueta)

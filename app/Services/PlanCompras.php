@@ -28,29 +28,54 @@ class PlanCompras
             ->get(['consolidado_lineas.*', 'productos.nombre']);
         $planes = DB::table('consolidado_planes_compra')->whereIn('consolidado_linea_id', $lineas->pluck('id'))
             ->orderByDesc('constancia_id');
-        $recibidas = DB::table('compra_detalle_consolidado')->whereIn('consolidado_linea_id', $lineas->pluck('id'));
+        $vinculos = DB::table('compra_detalle_consolidado')->whereIn('consolidado_linea_id', $lineas->pluck('id'));
 
         // Tras bloquear el consolidado, MySQL debe leer las distribuciones y los planes ya confirmados.
         $planes = ($bloquear ? $planes->lockForUpdate() : $planes)->get()->unique('consolidado_linea_id')->keyBy('consolidado_linea_id');
-        $recibidas = ($bloquear ? $recibidas->lockForUpdate() : $recibidas)->get()->groupBy('consolidado_linea_id');
+        $vinculos = ($bloquear ? $vinculos->lockForUpdate() : $vinculos)->get();
+        $recibidas = $this->recepcionesDistribuidas($vinculos->pluck('compra_detalle_id')->unique(), $bloquear);
+        $facturadas = $vinculos->groupBy('consolidado_linea_id');
 
         $planesInternos = $consolidados->keyBy('id')->map->plan_compra;
 
-        return $lineas->map(function ($fila) use ($planes, $recibidas, $planesInternos) {
+        return $lineas->map(function ($fila) use ($planes, $facturadas, $recibidas, $planesInternos) {
             $anterior = $planes->get($fila->id);
             $plan = $planesInternos->get($fila->consolidado_id)[$fila->id] ?? null;
-            $comprada = (int) $recibidas->get($fila->id, collect())->sum('cantidad');
+            $comprada = (int) $facturadas->get($fila->id, collect())->sum('cantidad');
+            $recibida = $recibidas[$fila->id] ?? 0;
             $decidida = $plan['compra'] ?? ($anterior ? (int) $anterior->cantidad_decidida : null);
             $considerada = $plan['existencia'] ?? ($anterior ? (int) $anterior->existencia_considerada : null);
 
             return [
                 'id' => $fila->id, 'consolidado_id' => $fila->consolidado_id,
                 'codigo' => $fila->producto_codigo, 'producto' => $fila->nombre, 'aprobada' => (int) $fila->cantidad,
-                'comprada' => $comprada, 'considerada' => $considerada, 'decidida' => $decidida,
+                'comprada' => $comprada, 'recibida' => $recibida, 'pendiente_recepcion' => $comprada - $recibida,
+                'considerada' => $considerada, 'decidida' => $decidida,
                 'pendiente' => max(0, ($decidida ?? $fila->cantidad) - $comprada),
                 'sin_cobertura' => $decidida !== null ? max(0, $fila->cantidad - $considerada - $decidida) : 0,
             ];
         });
+    }
+
+    private function recepcionesDistribuidas(Collection $detalles, bool $bloquear): array
+    {
+        $consulta = DB::table('compra_detalles as d')->whereIn('d.id', $detalles)
+            ->join('compra_detalle_consolidado as r', 'r.compra_detalle_id', '=', 'd.id')
+            ->orderBy('d.id')->orderBy('r.consolidado_linea_id');
+        $filas = ($bloquear ? $consulta->lockForUpdate() : $consulta)->get([
+            'd.id', 'd.cantidad as facturada', 'd.cantidad_recibida', 'r.consolidado_linea_id', 'r.cantidad',
+        ]);
+        $restante = [];
+        $recibidas = [];
+        foreach ($filas as $fila) {
+            // Una recepción se atribuye primero a las líneas de requerimiento más antiguas de la factura.
+            $restante[$fila->id] ??= (int) ($fila->cantidad_recibida ?? $fila->facturada);
+            $cantidad = min($restante[$fila->id], (int) $fila->cantidad);
+            $restante[$fila->id] -= $cantidad;
+            $recibidas[$fila->consolidado_linea_id] = ($recibidas[$fila->consolidado_linea_id] ?? 0) + $cantidad;
+        }
+
+        return $recibidas;
     }
 
     public function facturas(Collection $consolidados): Collection
@@ -58,9 +83,9 @@ class PlanCompras
         return DB::table('compra_consolidado')->whereIn('consolidado_id', $consolidados->pluck('id'))
             ->join('compras', 'compras.id', '=', 'compra_consolidado.compra_id')
             ->join('proveedores', 'proveedores.id', '=', 'compras.proveedor_id')
-            ->orderByDesc('compras.fecha_compra')->orderByDesc('compras.id')
-            ->get(['compra_consolidado.consolidado_id', 'compras.id', 'compras.no_factura', 'compras.fecha_compra',
-                'compras.distribucion_confirmada_en', 'compras.autorizado_por', 'proveedores.nombre as proveedor'])->groupBy('consolidado_id');
+            ->orderByRaw('COALESCE(compras.fecha_pedido, compras.fecha_compra) DESC')->orderByDesc('compras.id')
+            ->get(['compra_consolidado.consolidado_id', 'compras.id', 'compras.no_factura', 'compras.fecha_compra', 'compras.no_pedido', 'compras.fecha_pedido',
+                'compras.distribucion_confirmada_en', 'compras.autorizado_por', 'compras.created_at', 'compras.responsable_id', 'proveedores.nombre as proveedor'])->groupBy('consolidado_id');
     }
 
     public function conciliacionesPendientes(Collection $consolidados, bool $bloquear = false): bool
@@ -77,7 +102,7 @@ class PlanCompras
         $seleccion = collect([$consolidado]);
 
         return !$this->conciliacionesPendientes($seleccion, $bloquear)
-            && !$this->avance($seleccion, $bloquear)->contains(fn ($fila) => $fila['pendiente'] > 0 || $fila['sin_cobertura'] > 0);
+            && !$this->avance($seleccion, $bloquear)->contains(fn ($fila) => $fila['pendiente'] > 0 || $fila['pendiente_recepcion'] > 0 || $fila['sin_cobertura'] > 0);
     }
 
     public function saldoCentral(Collection $lineas, int $bodega): Collection
@@ -125,7 +150,8 @@ class PlanCompras
                 'aprobada' => (int) $filas->sum('aprobada'), 'central' => $saldo !== null ? (int) $saldo->get($codigo, 0) : null,
                 'considerada' => $filas->contains(fn ($fila) => $fila['considerada'] !== null) ? (int) $filas->sum('considerada') : null,
                 'compra_total' => $pendiente !== null ? $comprada + $pendiente : null,
-                'comprada' => $comprada, 'pendiente' => $pendiente, 'sin_cobertura' => $filas->sum('sin_cobertura'),
+                'comprada' => $comprada, 'recibida' => $filas->sum('recibida'), 'pendiente_recepcion' => $filas->sum('pendiente_recepcion'),
+                'pendiente' => $pendiente, 'sin_cobertura' => $filas->sum('sin_cobertura'),
                 'facturas' => $facturadas->map(fn ($grupo, $id) => [
                     'factura' => $facturasPorId->get($id), 'cantidad' => $grupo->sum('cantidad'),
                 ])->filter(fn ($registro) => $registro['factura'] !== null)->values(),
@@ -136,7 +162,7 @@ class PlanCompras
     private function saldoParaPlan(Collection $activas, Collection $saldo): Collection
     {
         // El saldo agregado puede incluir recepciones ya atribuidas. El cálculo es conservador y no reserva inventario.
-        $cobertura = $activas->groupBy('codigo')->map(fn ($grupo) => $grupo->sum('comprada') + $grupo->sum('considerada'));
+        $cobertura = $activas->groupBy('codigo')->map(fn ($grupo) => $grupo->sum('recibida') + $grupo->sum('considerada'));
 
         return $saldo->map(fn ($cantidad, $codigo) => max(0, $cantidad - $cobertura->get($codigo, 0)));
     }

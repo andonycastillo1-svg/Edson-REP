@@ -44,6 +44,7 @@ class RegistrarAsignaciones
         if ($recibida?->lt($salida)) {
             throw ValidationException::withMessages(['recibida_en' => 'La recepción no puede ser anterior a la salida.']);
         }
+        $modalidad = $data['modalidad'] ?? 'directa';
         if (isset($data['solicitud_id'])) {
             SolicitudInventarioService::registrar('asignacion', $data['solicitud_id']);
         }
@@ -69,6 +70,13 @@ class RegistrarAsignaciones
         $requerimientos = isset($data['consolidado_id'])
             ? $this->requerimientos->vincular($usuario, (int) $data['consolidado_id'], $colaborador->codigo, $items, permiso: $permiso) : collect();
 
+        if ($modalidad === 'regional') {
+            $central = (int) app(BodegaAccessService::class)->principal()?->id;
+            if (!$colaborador->region_id || !$central || $bodegas !== [$central] || !empty($data['confirmar_recepcion'])) {
+                throw ValidationException::withMessages(['modalidad' => 'Un despacho regional se prepara desde central y requiere región, con recepción posterior.']);
+            }
+            $this->inventario->autorizar($usuario, 'despachos.crear', $bodegas, $regiones, bloquear: true);
+        }
         $total = $items->sum(fn ($item) => (int) ($item['cantidad_asignada'] ?? $item['cantidad'] ?? 1));
         if ($total < 1 || $total > self::MAX_UNIDADES) {
             throw ValidationException::withMessages(['items' => 'Registra hasta '.self::MAX_UNIDADES.' unidades por operación.']);
@@ -84,7 +92,6 @@ class RegistrarAsignaciones
         $anteriores = AsignacionInventario::custodiaActiva()->where('colaborador_codigo', $colaborador->codigo)
             ->whereIn('producto_codigo', $items->pluck('producto_codigo'))
             ->orderBy('producto_codigo')->orderBy('id')->lockForUpdate()->get()->groupBy('producto_codigo');
-        $modalidad = $data['modalidad'] ?? 'directa';
         $directa = $modalidad === 'directa' && !array_key_exists('confirmar_recepcion', $data);
         $confirmada = $directa || (bool) ($data['confirmar_recepcion'] ?? false);
         $fechaReal = $directa ? $salida : $recibida;
@@ -97,8 +104,13 @@ class RegistrarAsignaciones
             'confirmada_en' => $confirmada ? now() : null,
             'confirmada_por' => $confirmada ? $usuario->id : null,
             'medio_confirmacion' => $directa ? 'presencial' : ($confirmada ? $data['medio_confirmacion'] : null),
+            'control_documental' => true,
+            'responsable_entrega_id' => $usuario->id,
         ]);
 
+        if ($modalidad !== 'regional') {
+            app(EntregaSeguimiento::class)->disponible($entrega, now());
+        }
         $primera = null;
         $alertas = [];
         $tiposEntrega = [];

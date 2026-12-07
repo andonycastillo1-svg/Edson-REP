@@ -184,6 +184,12 @@ Route::middleware(['auth', 'auto.logout', 'role:1'])
             ->name('compras.archivo');
         Route::post('compras/{compra}/conciliar', [\App\Http\Controllers\Admin\CompraController::class, 'conciliar'])
             ->whereNumber('compra')->name('compras.conciliar');
+        Route::post('compras/{compra}/recepciones', [\App\Http\Controllers\Admin\CompraController::class, 'recibir'])
+            ->whereNumber('compra')->name('compras.recibir');
+        Route::patch('compras/{compra}/fecha-recepcion', [\App\Http\Controllers\Admin\CompraController::class, 'programar'])
+            ->whereNumber('compra')->name('compras.programar');
+        Route::patch('compras/{compra}/factura', [\App\Http\Controllers\Admin\CompraController::class, 'facturar'])
+            ->whereNumber('compra')->name('compras.facturar');
 
         /*
         |--------------------------------------------------------------------------
@@ -250,6 +256,8 @@ Route::middleware(['auth', 'auto.logout', 'role:1'])
 
         Route::get('asignaciones/entregas/{grupo}', [AsignacionInventarioController::class, 'entrega'])
             ->whereUuid('grupo')->name('asignaciones.entrega');
+        Route::patch('asignaciones/entregas/{grupo}/responsable', [\App\Http\Controllers\Admin\AsignacionInventarioController::class, 'responsableEntrega'])
+            ->whereUuid('grupo')->name('asignaciones.responsable_entrega');
         Route::post('asignaciones/entregas/{grupo}/documentos', [AsignacionInventarioController::class, 'subirDocumentoEntrega'])
             ->whereUuid('grupo')->name('asignaciones.documento_entrega');
         Route::get('asignaciones/incidencias/{incidencia}', [AsignacionInventarioController::class, 'verIncidencia'])
@@ -308,6 +316,12 @@ Route::middleware(['auth', 'auto.logout', 'role:2'])
             ->name('compras.archivo');
         Route::post('compras/{compra}/conciliar', [\App\Http\Controllers\Admin\CompraController::class, 'conciliar'])
             ->whereNumber('compra')->name('compras.conciliar');
+        Route::post('compras/{compra}/recepciones', [\App\Http\Controllers\Admin\CompraController::class, 'recibir'])
+            ->whereNumber('compra')->name('compras.recibir');
+        Route::patch('compras/{compra}/fecha-recepcion', [\App\Http\Controllers\Admin\CompraController::class, 'programar'])
+            ->whereNumber('compra')->name('compras.programar');
+        Route::patch('compras/{compra}/factura', [\App\Http\Controllers\Admin\CompraController::class, 'facturar'])
+            ->whereNumber('compra')->name('compras.facturar');
 
         Route::get('asignaciones/contexto', [AsignacionInventarioController::class, 'contexto'])->name('asignaciones.contexto');
         Route::get('asignaciones/participantes', [AsignacionInventarioController::class, 'participantes'])->name('asignaciones.participantes');
@@ -329,6 +343,8 @@ Route::middleware(['auth', 'auto.logout', 'role:2'])
 
         Route::get('asignaciones/entregas/{grupo}', [AsignacionInventarioController::class, 'entrega'])
             ->whereUuid('grupo')->name('asignaciones.entrega');
+        Route::patch('asignaciones/entregas/{grupo}/responsable', [\App\Http\Controllers\Admin\AsignacionInventarioController::class, 'responsableEntrega'])
+            ->whereUuid('grupo')->name('asignaciones.responsable_entrega');
         Route::post('asignaciones/entregas/{grupo}/documentos', [AsignacionInventarioController::class, 'subirDocumentoEntrega'])
             ->whereUuid('grupo')->name('asignaciones.documento_entrega');
         Route::get('asignaciones/incidencias/{incidencia}', [AsignacionInventarioController::class, 'verIncidencia'])
@@ -405,6 +421,8 @@ Route::middleware(['auth', 'auto.logout', 'role:3'])
 
         Route::get('asignaciones/entregas/{grupo}', [AsignacionInventarioController::class, 'entrega'])
             ->whereUuid('grupo')->name('asignaciones.entrega');
+        Route::patch('asignaciones/entregas/{grupo}/responsable', [\App\Http\Controllers\Admin\AsignacionInventarioController::class, 'responsableEntrega'])
+            ->whereUuid('grupo')->name('asignaciones.responsable_entrega');
         Route::post('asignaciones/entregas/{grupo}/documentos', [AsignacionInventarioController::class, 'subirDocumentoEntrega'])
             ->whereUuid('grupo')->name('asignaciones.documento_entrega');
         Route::get('asignaciones/incidencias/{incidencia}', [AsignacionInventarioController::class, 'verIncidencia'])

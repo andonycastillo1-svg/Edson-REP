@@ -75,6 +75,11 @@ class AsignacionInventario extends Model
         return $this->belongsTo(EntregaInventario::class, 'grupo_asignacion');
     }
 
+    public function despachoLinea()
+    {
+        return $this->hasOne(DespachoRegionalLinea::class, 'asignacion_id');
+    }
+
     public function requerimiento()
     {
         return $this->belongsTo(ConsolidadoNecesidad::class, 'requerimiento_id');

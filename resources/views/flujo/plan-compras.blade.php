@@ -75,7 +75,7 @@
                 </dl>
                 <div class="ui-table-scroll" tabindex="0" role="region" aria-label="Resumen por producto">
                     <table class="ui-table min-w-[700px]">
-                        <thead><tr><th>Producto</th><th>Aprobado</th><th>Saldo central actual</th><th>Stock del plan</th><th>Compra total prevista</th><th>Recibido</th><th>Pendiente de compra</th></tr></thead>
+                        <thead><tr><th>Producto</th><th>Aprobado</th><th>Saldo central actual</th><th>Stock del plan</th><th>Compra total prevista</th><th>Comprado o pedido</th><th>Recibido</th><th>Pendiente del proveedor</th><th>Pendiente de compra</th></tr></thead>
                         <tbody>
                             @foreach($resumen as $fila)
                                 <tr>
@@ -87,7 +87,7 @@
                                     </th>
                                     <td>{{ $fila['aprobada'] }}</td><td>{{ $fila['central'] ?? '—' }}</td>
                                     <td>{{ $fila['considerada'] ?? '—' }}</td><td>{{ $fila['compra_total'] ?? '—' }}</td>
-                                    <td>{{ $fila['comprada'] }}</td>
+                                    <td>{{ $fila['comprada'] }}</td><td>{{ $fila['recibida'] }}</td><td>{{ $fila['pendiente_recepcion'] }}</td>
                                     <td class="{{ $fila['pendiente'] > 0 ? 'font-semibold text-amber-800' : '' }}">{{ $fila['pendiente'] ?? '—' }}</td>
                                 </tr>
                             @endforeach
@@ -106,7 +106,7 @@
                         $filas = $porConsolidado->get($consolidado->id, collect());
                         $vinculadas = $facturas->get($consolidado->id, collect());
                         $requiereConciliar = $vinculadas->contains('distribucion_confirmada_en', null);
-                        $cubierto = !$requiereConciliar && !$filas->contains(fn ($fila) => $fila['pendiente'] > 0 || $fila['sin_cobertura'] > 0);
+                        $cubierto = !$requiereConciliar && !$filas->contains(fn ($fila) => $fila['pendiente'] > 0 || $fila['pendiente_recepcion'] > 0 || $fila['sin_cobertura'] > 0);
                     @endphp
                     <details class="flujo-lectura" @if($seleccion->count() === 1) open @endif>
                         <summary>{{ $consolidado->nombre }}
@@ -117,13 +117,13 @@
                         <div class="space-y-3 p-4">
                             <div class="ui-table-scroll" tabindex="0" role="region" aria-label="Cantidades de {{ $consolidado->nombre }}">
                                 <table class="ui-table min-w-[550px]">
-                                    <thead><tr><th>Producto</th><th>Aprobado</th><th>Stock del plan</th><th>Compra decidida</th><th>Recibido</th><th>Pendiente de compra</th></tr></thead>
+                                    <thead><tr><th>Producto</th><th>Aprobado</th><th>Stock del plan</th><th>Compra decidida</th><th>Comprado o pedido</th><th>Recibido</th><th>Pendiente del proveedor</th><th>Pendiente de compra</th></tr></thead>
                                     <tbody>
                                         @foreach($filas as $fila)
                                             <tr>
                                                 <th scope="row">{{ $fila['producto'] }} <span class="text-xs text-slate-600">{{ $fila['codigo'] }}</span></th>
                                                 <td>{{ $fila['aprobada'] }}</td><td>{{ $fila['considerada'] ?? '—' }}</td><td>{{ $fila['decidida'] ?? '—' }}</td>
-                                                <td>{{ $fila['comprada'] }}</td><td>{{ $bodega ? $fila['sugerida'] : '—' }}</td>
+                                                <td>{{ $fila['comprada'] }}</td><td>{{ $fila['recibida'] }}</td><td>{{ $fila['pendiente_recepcion'] }}</td><td>{{ $bodega ? $fila['sugerida'] : '—' }}</td>
                                             </tr>
                                         @endforeach
                                     </tbody>

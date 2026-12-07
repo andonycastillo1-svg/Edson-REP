@@ -11,7 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 class DetectarReemplazos
 {
-    public function __construct(private AsignacionVidaUtilService $vida, private Auditoria $auditoria) {}
+    public function __construct(private AsignacionVidaUtilService $vida, private Auditoria $auditoria, private PoliticaReferenciaEconomica $politica) {}
 
     public function registrar(AsignacionInventario $nueva, Collection $anteriores, ?MotivoAsignacion $motivo = null, bool $condicionVerificada = false): array
     {
@@ -46,8 +46,8 @@ class DetectarReemplazos
     private function alerta(AsignacionInventario $nueva, ?AsignacionInventario $anterior, ?int $restante, ?MotivoAsignacion $motivo = null): AlertaReemplazo
     {
         $meses = $anterior?->vida_util_original_meses ?? 0;
-        $referencia = $motivo?->politica === 'proporcional'
-            ? $this->vida->referenciaProporcional($anterior?->costo_unitario, $meses, $restante) : null;
+        $referencia = $motivo && $motivo->politica !== 'sin_propuesta'
+            ? $this->politica->calcular($motivo->codigo, $anterior?->costo_unitario, $meses, $restante) : null;
 
         return AlertaReemplazo::create([
             'colaborador_codigo' => $nueva->colaborador_codigo,
@@ -62,7 +62,8 @@ class DetectarReemplazos
             'motivo_revision' => $motivo ? 'motivo_asignacion'
                 : ($restante === null ? AlertaReemplazo::REEMPLAZO_SIN_DATOS : AlertaReemplazo::REEMPLAZO_ANTICIPADO),
             'politica_motivo' => $motivo?->politica,
-            'referencia_proporcional' => $referencia,
+            'referencia_proporcional' => $referencia['importe'] ?? null,
+            'referencia_calculo' => $referencia,
             'descuento_aplicable' => false,
             'estado' => AlertaReemplazo::ESTADO_PENDIENTE,
             'registrado_por_user_id' => $nueva->user_id,

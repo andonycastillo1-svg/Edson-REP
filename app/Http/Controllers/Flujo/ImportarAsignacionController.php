@@ -187,8 +187,9 @@ class ImportarAsignacionController extends Controller
     {
         $bodega = $this->bodega($request);
         $usuario = $request->user();
+        $modalidad = $request->validate(['modalidad' => ['nullable', 'in:directa,regional']])['modalidad'] ?? 'directa';
         try {
-            DB::transaction(function () use ($usuario, $bodega, $importacion, $registro, $campos, $requerimientos) {
+            DB::transaction(function () use ($usuario, $bodega, $importacion, $registro, $campos, $requerimientos, $modalidad) {
                 $lote = ImportacionAsignacion::where('user_id', $usuario->id)->whereKey($importacion)->lockForUpdate()->firstOrFail();
                 DB::table('sistema_ajustes')->where('clave', 'general')->lockForUpdate()->first();
                 app(Ajustes::class)->refrescar('general');
@@ -218,7 +219,7 @@ class ImportarAsignacionController extends Controller
                     $fecha = $this->excel->salida($grupo->first()['fecha']);
                     $datos = ['colaborador_codigo' => (string) $codigo, 'fecha' => $fecha->toDateTimeString(), 'consolidado_id' => $grupo->first()['consolidado_id'] ?? $lote->consolidado_id];
                     $items = $grupo->map(fn ($item) => $item + ['bodega_id' => $bodega->id]);
-                    $entrega = $registro->registrar($usuario, $datos, $items, $valores, permiso: 'flujo.importar');
+                    $entrega = $registro->registrar($usuario, $datos + ['modalidad' => $modalidad], $items, $valores, permiso: 'flujo.importar');
                     $entregas[] = ['codigo' => (string) $codigo, 'grupo' => $entrega->id, 'productos' => $grupo->count()];
                 }
                 $lote->update(['entregas' => $entregas, 'confirmada_en' => now()]);

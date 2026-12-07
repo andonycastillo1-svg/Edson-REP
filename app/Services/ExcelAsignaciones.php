@@ -94,12 +94,44 @@ class ExcelAsignaciones
             $origen->setCellValueExplicit('A1', Crypt::encryptString($porCorte ? 'edson-asignaciones-corte' : 'edson-asignaciones:'.$consolidado->id), DataType::TYPE_STRING);
             $origen->setSheetState('hidden');
             $hoja->getColumnDimension('N')->setVisible(false);
-            foreach ($pendientes->values() as $i => $detalle) {
-                $fila = $i + 2;
+            $destinos = $porCorte ? $pendientes->pluck('participante.consolidado')->unique('id') : collect([$consolidado]);
+            $proveedorPendiente = app(PlanCompras::class)->avance($destinos)
+                ->where('pendiente_recepcion', '>', 0)->keyBy(fn ($linea) => $linea['consolidado_id'].'|'.$linea['codigo']);
+            $disponibles = [];
+            if ($proveedorPendiente->isNotEmpty() && ($central = app(BodegaAccessService::class)->principal())) {
+                [$disponibles, $inconsistentes] = $this->saldos($central->id, $proveedorPendiente->pluck('codigo')->unique()->all());
+                $disponibles = array_replace($disponibles, array_fill_keys(array_keys($inconsistentes), 0));
+            }
+            $proveedor = null;
+            $incluidos = [];
+            $fila = 2;
+            foreach ($pendientes->values() as $detalle) {
                 $persona = $detalle->participante;
                 $destino = $porCorte ? $persona->consolidado : $consolidado;
                 $pendiente = $detalle->cantidad - $detalle->asignaciones_count;
-                $hoja->fromArray([[($detalle->cantidad_en_archivo ?? min(RegistrarAsignaciones::MAX_UNIDADES, $pendiente)), today()->toDateString(),
+                $cantidadArchivo = $detalle->cantidad_en_archivo ?? min(RegistrarAsignaciones::MAX_UNIDADES, $pendiente);
+                $clave = $destino->id.'|'.$detalle->producto_codigo;
+                $porRecibir = $proveedorPendiente->get($clave);
+                if ($porRecibir && !isset($incluidos[$clave])) {
+                    $incluidos[$clave] = true;
+                    if ($proveedor === null) {
+                        $proveedor = $libro->createSheet()->setTitle('Recepciones pendientes');
+                        $proveedor->fromArray([['Consolidado', 'Producto', 'Pendiente del proveedor']]);
+                        $proveedor->getStyle('A1:C1')->getFont()->setBold(true);
+                    }
+                    $renglon = $proveedor->getHighestRow() + 1;
+                    $proveedor->setCellValue('A'.$renglon, $destino->id);
+                    $proveedor->setCellValueExplicit('B'.$renglon, $detalle->producto_codigo, DataType::TYPE_STRING);
+                    $proveedor->setCellValue('C'.$renglon, $porRecibir['pendiente_recepcion']);
+                }
+                if (isset($disponibles[$detalle->producto_codigo])) {
+                    $cantidadArchivo = min($cantidadArchivo, $disponibles[$detalle->producto_codigo]);
+                    if ($cantidadArchivo <= 0) {
+                        continue;
+                    }
+                    $disponibles[$detalle->producto_codigo] -= $cantidadArchivo;
+                }
+                $hoja->fromArray([[$cantidadArchivo, today()->toDateString(),
                     null, RegistrarAsignaciones::MEDIO_INTERNO]], startCell: 'C'.$fila);
                 $inicio = $porCorte ? (int) $detalle->asignadas_antes_de_tramo : null;
                 if ($inicio !== null) {
@@ -114,6 +146,7 @@ class ExcelAsignaciones
                     $hoja->setCellValueExplicit($columna.$fila, $valor, DataType::TYPE_STRING);
                 }
                 $hoja->setCellValue('L'.$fila, $pendiente);
+                $fila++;
             }
         }
         $libro->setActiveSheetIndex(0);
@@ -357,6 +390,8 @@ class ExcelAsignaciones
             $errores[1][] = 'Divide la operación en archivos de hasta '.RegistrarAsignaciones::MAX_UNIDADES.' unidades.';
         }
         $origenes = $porCorte ?? ($consolidado ? collect([$consolidado->id => $consolidado]) : collect());
+        $proveedorPendiente = app(PlanCompras::class)->avance($origenes->values())->where('pendiente_recepcion', '>', 0)
+            ->keyBy(fn ($linea) => $linea['consolidado_id'].'|'.$linea['codigo']);
         $pendientes = $origenes->map(fn ($origen) => app(RequerimientosAsignacion::class)
             ->pendientes($origen, usuario: $usuario, permiso: 'flujo.importar')
             ->groupBy(fn ($fila) => $fila->participante->colaborador_codigo));
@@ -377,7 +412,9 @@ class ExcelAsignaciones
             if (isset($inconsistentes[$codigo])) {
                 $errores[$numero][] = 'El saldo de este código requiere conciliación en bodega central.';
             } elseif (($saldos[$codigo] ?? 0) < $pedidos->get($codigo)) {
-                $errores[$numero][] = 'El inventario de la bodega central no cubre las filas de este código.';
+                $errores[$numero][] = $proveedorPendiente->has($idOrigen.'|'.$codigo)
+                    ? 'Comprado — pendiente de recepción del proveedor. Reduce la cantidad al saldo disponible o procesa la fila después de recibirla.'
+                    : 'El inventario de la bodega central no cubre las filas de este código.';
             }
             $salida = $this->salida($fila['fecha']);
             $custodias = $vigentes->get($fila['colaborador_codigo'], collect());

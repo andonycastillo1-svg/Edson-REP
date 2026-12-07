@@ -6,11 +6,15 @@
     <header class="rounded-xl border border-slate-200 bg-white p-6">
         <h1 class="ui-page-title text-slate-900">Entrega a {{ $asignaciones->first()->colaborador?->nombre ?? $asignaciones->first()->colaborador_codigo }}</h1>
         @if($entrega)
-            <p class="mt-1 text-slate-600">Salida del {{ $entrega->salida_en->format('d/m/Y H:i') }} · {{ $entrega->modalidad === 'tercero' ? ($entrega->tercero ? 'Transporta '.$entrega->tercero : 'Salida por tercero') : 'Entrega directa' }}</p>
+            <p class="mt-1 text-slate-600">Salida del {{ $entrega->salida_en->format('d/m/Y H:i') }} · {{ match ($entrega->modalidad) {
+                'regional' => 'Despacho regional',
+                'tercero' => $entrega->tercero ? 'Transporta '.$entrega->tercero : 'Salida por tercero',
+                default => 'Entrega directa',
+            } }}</p>
         @endif
         <div class="mt-4 flex flex-wrap gap-3">
             @rutaDisponible($routePrefix.'.asignaciones.pdf')
-                <x-ui.accion :href="route($routePrefix.'.asignaciones.pdf', $grupo)" target="_blank" rel="noopener" icono="archivo">Hoja de asignación</x-ui.accion>
+                <x-ui.accion :href="route($routePrefix.'.asignaciones.pdf', $grupo)" target="_blank" rel="noopener" icono="archivo">Imprimir hoja de asignación</x-ui.accion>
             @endrutaDisponible
             @if(session('grupo_devolucion'))
                 @rutaDisponible($routePrefix.'.asignaciones.hoja_devolucion')
@@ -19,6 +23,38 @@
             @endif
         </div>
     </header>
+
+    @if($entrega?->control_documental)
+        <x-sistema.panel titulo="Preparación y plazo documental">
+            <p class="mb-3 font-semibold">{{ $entrega->estadoDocumental() }}</p>
+            <dl class="flujo-dato">
+                <div><dt>Disponible para preparar</dt><dd>{{ $entrega->disponible_preparacion_en?->format('d/m/Y H:i') ?? 'En espera de verificación regional' }}</dd></div>
+                <div><dt>Primera apertura para imprimir</dt><dd>{{ $entrega->primera_impresion_en?->format('d/m/Y H:i') ?? 'Pendiente' }}</dd></div>
+                <div><dt>Plazo de firma</dt><dd>{{ $entrega->vence_firma_en?->format('d/m/Y H:i') ?? 'Comienza con la primera apertura' }}
+                    @if($entrega->faltaHojaFirmada() && $entrega->vence_firma_en?->lt(now()))
+                        <p class="text-red-800">{{ $entrega->vence_firma_en->diffForHumans() }}</p>
+                    @endif
+                </dd></div>
+                <div><dt>Responsable</dt><dd>{{ $entrega->responsableEntrega?->name ?? 'Pendiente' }}</dd></div>
+            </dl>
+            @if($entrega->primera_impresion_en === null && $entrega->vence_preparacion_en?->lt(now()))
+                <p class="ui-alert-warning mt-3">Preparación vencida · {{ $entrega->vence_preparacion_en->diffForHumans() }}</p>
+            @endif
+            @if($responsables->isNotEmpty() && $entrega->disponible_preparacion_en && $entrega->faltaHojaFirmada())
+                <form method="post" action="{{ route($routePrefix.'.asignaciones.responsable_entrega', $grupo) }}" class="mt-3 flex flex-wrap items-end gap-2">
+                    @csrf @method('PATCH')
+                    <label class="ui-label">Responsable de entregar
+                        <select class="ui-input mt-1" name="responsable_id" required>
+                            @foreach($responsables as $responsable)
+                                <option value="{{ $responsable->id }}" @selected($responsable->id === $entrega->responsable_entrega_id)>{{ $responsable->name }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <x-ui.accion type="submit">Guardar responsable</x-ui.accion>
+                </form>
+            @endif
+        </x-sistema.panel>
+    @endif
 
     <section class="rounded-xl border border-slate-200 bg-white p-6">
         <h2 class="mb-3 text-lg font-bold">Custodia de los productos</h2>

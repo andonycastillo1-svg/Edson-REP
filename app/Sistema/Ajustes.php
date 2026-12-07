@@ -7,6 +7,11 @@ use Illuminate\Support\Facades\DB;
 class Ajustes
 {
     public const EVENTOS = [
+        'entrega_asignada' => 'Responsable de preparación o entrega asignado',
+        'proveedor_pendiente' => 'Recepción del proveedor próxima o atrasada',
+        'despacho_enviado' => 'Despacho enviado a la región',
+        'despacho_recibido' => 'Recepción regional confirmada',
+        'despacho_diferencias' => 'Diferencias en un despacho regional',
         'baja_verificada' => 'Devolución por baja verificada',
         'consolidado_enviado' => 'Consolidado enviado a coordinación',
         'consolidado_aprobado' => 'Consolidado aprobado',

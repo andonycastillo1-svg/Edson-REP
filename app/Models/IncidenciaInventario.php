@@ -20,13 +20,14 @@ class IncidenciaInventario extends Model
         'asignacion_id', 'reemplazo_id', 'registrado_por', 'cantidad', 'motivo',
         'resultado_stock', 'ocurrio_en', 'observaciones', 'estado_vida',
         'vida_restante_segundos', 'archivo', 'archivo_nombre', 'archivo_subido_por',
-        'archivo_subido_en',
+        'archivo_subido_en', 'referencia_calculo',
     ];
 
     protected $casts = [
         'ocurrio_en' => 'datetime',
         'archivo_subido_en' => 'datetime',
         'vida_restante_segundos' => 'integer',
+        'referencia_calculo' => 'array',
     ];
 
     public function asignacion()

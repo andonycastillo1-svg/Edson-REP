@@ -36,6 +36,7 @@ class AlertaReemplazo extends Model
         'motivo_revision',
         'politica_motivo',
         'referencia_proporcional',
+        'referencia_calculo',
         'vida_restante_segundos',
         'descuento_aplicable',
         'estado',
@@ -48,6 +49,7 @@ class AlertaReemplazo extends Model
         'descuento_aplicable' => 'boolean',
         'vida_restante_segundos' => 'integer',
         'referencia_proporcional' => 'decimal:2',
+        'referencia_calculo' => 'array',
     ];
 
     public const ESTADOS = [

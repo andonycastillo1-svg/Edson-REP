@@ -113,16 +113,20 @@
             </template>
         </section>
 
-        <details class="rounded-xl border border-slate-200 bg-white p-4" @if(old('modalidad') === 'tercero') open @endif>
-            <summary class="cursor-pointer font-bold">Salida por medio de un tercero</summary>
-            <label class="mt-3 block text-sm font-semibold">
-                <input type="checkbox" name="modalidad" value="tercero" @checked(old('modalidad') === 'tercero')}>
-                El colaborador recibirá el equipo por medio de otra persona
+        <section class="ui-panel grid gap-3 p-4 sm:grid-cols-2">
+            <label class="ui-label">Modalidad de entrega
+                <select class="ui-input mt-1" name="modalidad">
+                    <option value="directa">Entrega directa</option>
+                    <option value="tercero" @selected(old('modalidad') === 'tercero')>Por supervisor, coordinador u otro responsable</option>
+                    @if(app(\App\Services\AccesoInventarioOperativo::class)->tiene(auth()->user(), 'despachos.crear'))
+                        <option value="regional" @selected(old('modalidad') === 'regional')>Preparar despacho regional</option>
+                    @endif
+                </select>
             </label>
-            <label class="mt-3 block text-sm">Nombre del tercero (opcional)
-                <input name="tercero" value="{{ old('tercero') }}" maxlength="180" class="mt-1 w-full rounded-xl border-slate-300">
+            <label class="ui-label">Nombre del tercero (opcional)
+                <input name="tercero" value="{{ old('tercero') }}" maxlength="180" class="ui-input mt-1">
             </label>
-        </details>
+        </section>
 
         <x-sistema.campos-nativos modulo="asignaciones" />
         <x-sistema.campos modulo="asignaciones" />
@@ -305,6 +309,9 @@
             const bodegas = Object.entries(producto.existencias).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
             const stock = bodegas.reduce((total, [, n]) => total + n, 0);
             saldo.textContent = `Aprobadas ${producto.aprobada} · Entregadas ${producto.entregada} · Pendientes ${producto.pendiente} · ${stock ? 'Existencias ' + stock : 'Sin existencias'}`;
+            if (producto.pendiente_proveedor > 0) {
+                saldo.textContent += ' · Comprado — pendiente de recepción del proveedor (' + producto.pendiente_proveedor + ')';
+            }
             const boton = document.createElement('button');
             boton.className = 'ui-btn-secondary';
             boton.type = 'button';
@@ -380,10 +387,13 @@
     const tercero = forma.elements.modalidad;
     const datosTercero = forma.elements.tercero;
     function mostrarTercero() {
-        datosTercero.disabled = !tercero.checked;
-        document.getElementById('entrega-ayuda').textContent = tercero.checked
-            ? 'Al guardar, registras la salida con el tercero.'
-            : 'Al guardar, registras la entrega directa al colaborador.';
+        datosTercero.disabled = tercero.value !== 'tercero';
+        datosTercero.closest('label').hidden = datosTercero.disabled;
+        document.getElementById('entrega-ayuda').textContent = {
+            tercero: 'Al guardar, registras la salida con el tercero.',
+            regional: 'La salida quedará pendiente de despacho y verificación en la región.',
+            directa: 'Al guardar, registras la entrega directa al colaborador.',
+        }[tercero.value];
     }
     tercero.addEventListener('change', mostrarTercero);
     mostrarTercero();

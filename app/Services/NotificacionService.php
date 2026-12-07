@@ -9,6 +9,7 @@ use App\Models\Bodega;
 use App\Models\Consolidado;
 use App\Models\ConsolidadoEvento;
 use App\Models\EntregaInventario;
+use App\Models\DespachoRegional;
 use App\Models\Inventario;
 use App\Models\Operacion;
 use App\Models\User;
@@ -54,13 +55,19 @@ class NotificacionService
             'cerrar' => ['entrega_por_preparar', 'Compras cerradas para preparar entregas'],
         };
         $id = $enviar ? $consolidado->coordinador_id : $consolidado->operador_id;
-        $cuenta = User::find($id);
-        if (!$cuenta || !$this->puedeConsultarConsolidado($cuenta, $consolidado)) {
-            return;
+        $destinatarios = $id ? User::whereKey($id)->get() : collect();
+        if ($evento->accion === 'aprobar' && $consolidado->captura_directa && !$id) {
+            $responsable = (int) app(\App\Sistema\Ajustes::class)->general('responsable_central_id');
+            $destinatarios = app(FlujoAcceso::class)->responsablesCentral()->filter(fn (User $cuenta) =>
+                $responsable ? (int) $cuenta->id === $responsable : $cuenta->rolOperativo() === 2);
         }
         $mensaje = $consolidado->nombre.($evento->accion === 'cerrar' ? '. Consulta el saldo y las entregas pendientes.' : '');
-        $this->eventoOperativo($cuenta, $tipo, 'consolidado-evento-'.$evento->id,
-            $this->payload($titulo, $mensaje, $consolidado, $actor) + ['url' => route('flujo.consolidados.show', $consolidado)]);
+        foreach ($destinatarios as $cuenta) {
+            if ($this->puedeConsultarConsolidado($cuenta, $consolidado)) {
+                $this->eventoOperativo($cuenta, $tipo, 'consolidado-evento-'.$evento->id,
+                    $this->payload($titulo, $mensaje, $consolidado, $actor) + ['url' => route('flujo.consolidados.show', $consolidado)]);
+            }
+        }
     }
 
     public function notificarCompraVinculada(Consolidado $consolidado, User $actor, int $factura): void
@@ -83,6 +90,56 @@ class NotificacionService
             $this->eventoOperativo($autor, 'hoja_firmada_recibida', 'hoja-firmada-'.$entrega->id,
                 $this->payload('Hoja firmada recibida', 'Ya está disponible la hoja firmada de '.$filas->first()->colaborador?->nombre.'.', $entrega, $actor)
                 + ['url' => route(AccesoCustodia::rutaEntrega($autor), $entrega)]);
+        }
+    }
+
+    public function notificarResponsableEntrega(EntregaInventario $entrega, User $responsable, User $actor): void
+    {
+        $filas = $entrega->asignaciones()->with('colaborador')->get();
+        if (!app(AccesoInventarioOperativo::class)->buscarCustodias($responsable, 'asignaciones.consultar', $filas)) {
+            return;
+        }
+        $this->eventoOperativo($responsable, 'entrega_asignada', 'preparar-'.$entrega->id,
+            $this->payload('Entrega para preparar', $filas->first()?->colaborador?->nombre ?? 'Entrega de inventario', $entrega, $actor)
+            + ['url' => route(AccesoCustodia::rutaEntrega($responsable), $entrega)]);
+    }
+
+    public function notificarProveedorPendiente(User $usuario, object $linea, string $momento): void
+    {
+        $acceso = app(AccesoInventarioOperativo::class);
+        if ($acceso->buscar($usuario, 'compras.consultar', [(int) $linea->bodega_id]) === null) {
+            return;
+        }
+        $ruta = AccesoInventarioOperativo::prefijo($usuario).'.compras.show';
+        $titulo = match ($momento) {
+            'hoy' => 'Recepción de proveedor prevista para hoy',
+            'vencida' => 'Recepción de proveedor atrasada',
+            default => 'Recepción de proveedor próxima',
+        };
+        $documento = $linea->no_factura ? 'Factura '.$linea->no_factura : 'Pedido '.$linea->no_pedido;
+        $this->eventoOperativo($usuario, 'proveedor_pendiente', "proveedor-{$linea->id}-{$linea->recepcion_estimada}-{$momento}", [
+            'titulo' => $titulo, 'mensaje' => "{$linea->producto_codigo} · {$documento} · {$linea->recepcion_estimada}",
+            'entidad_id' => (string) $linea->compra_id, 'entidad_tipo' => 'Compra', 'url' => route($ruta, $linea->compra_id),
+        ]);
+    }
+
+    public function notificarDespacho(DespachoRegional $despacho, User $actor, Collection $destinatarios, string $tipo): void
+    {
+        $titulo = match ($tipo) {
+            'despacho_enviado' => 'Despacho regional en tránsito',
+            'despacho_diferencias' => 'Despacho regional con diferencias',
+            default => 'Despacho regional recibido',
+        };
+        $acceso = app(AccesoInventarioOperativo::class);
+        foreach ($destinatarios->filter()->unique('id') as $cuenta) {
+            $region = [(int) $despacho->region_id];
+            $permiso = $tipo === 'despacho_enviado' ? 'despachos.recibir' : 'despachos.consultar';
+            $bodega = $tipo === 'despacho_enviado' ? $despacho->bodega_destino_id : $despacho->bodega_id;
+            if ($acceso->buscar($cuenta, $permiso, [(int) $bodega], $region) !== null) {
+                $this->eventoOperativo($cuenta, $tipo, $tipo.'-'.$despacho->id,
+                    $this->payload($titulo, 'Despacho #'.$despacho->id.' · '.$despacho->region?->nombre, $despacho, $actor)
+                    + ['url' => route('flujo.despachos.show', $despacho)]);
+            }
         }
     }
 

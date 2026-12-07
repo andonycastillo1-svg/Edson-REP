@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Flujo;
 
 use App\Http\Controllers\Controller;
 use App\Services\ExportacionesOperativas;
+use App\Services\ConsolidacionInspecciones;
+use Illuminate\Database\Eloquent\Collection as Registros;
 use App\Models\Colaborador;
 use App\Models\Inspeccion;
 use App\Models\Region;
@@ -12,6 +14,7 @@ use App\Services\RegionesCoordinacion;
 use App\Models\User;
 use App\Services\DocumentoPrivado;
 use App\Services\FlujoAcceso;
+use App\Services\EvidenciaRequerimiento;
 use App\Sistema\Auditoria;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +24,7 @@ use Illuminate\Validation\ValidationException;
 
 class InspeccionController extends Controller
 {
-    public function __construct(private FlujoAcceso $acceso) {}
+    public function __construct(private FlujoAcceso $acceso, private EvidenciaRequerimiento $evidencia) {}
 
     public function index(Request $request)
     {
@@ -84,7 +87,9 @@ class InspeccionController extends Controller
             'region' => ['nullable', 'integer'],
         ]);
 
-        return view('flujo.inspeccion-form', compact('regiones', 'secciones', 'articulos', 'preferencias', 'procesos'));
+        $costos = $this->evidencia->costos($articulos->flatten(1)->pluck('producto_codigo')->unique());
+
+        return view('flujo.inspeccion-form', compact('regiones', 'secciones', 'articulos', 'preferencias', 'procesos', 'costos'));
     }
 
     public function colaboradores(Request $request, Region $region)
@@ -105,14 +110,19 @@ class InspeccionController extends Controller
             'region_id' => ['required', 'integer', 'exists:regiones,id'], 'colaborador_codigo' => ['required', 'string', 'max:255'],
             'cantidades' => ['nullable', 'array', 'max:1000'], 'cantidades.*' => ['nullable', 'integer', 'min:0', Rule::anyOf(['integer:strict', 'string'])],
             'observaciones' => ['nullable', 'string', 'max:4000'], 'destino' => ['nullable', 'in:continuar,finalizar'],
-            'fotos' => ['nullable', 'array', 'max:8'], 'fotos.*' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'fotos' => ['nullable', 'array', 'max:8'], 'fotos.*' => EvidenciaRequerimiento::IMAGEN,
+            'fotos_producto' => ['nullable', 'array', 'max:30'], 'fotos_producto.*' => EvidenciaRequerimiento::IMAGEN,
         ]);
         $archivos = [];
+        $porProducto = [];
         try {
             foreach ($request->file('fotos', []) as $foto) {
-                $archivos[] = ['ruta' => DocumentoPrivado::guardar($foto, 'inspecciones'), 'nombre' => Str::limit($foto->getClientOriginalName(), 240, '')];
+                $archivos[] = $this->evidencia->guardar($foto, $request->user());
             }
-            $inspeccion = DB::transaction(function () use ($datos, $request, $archivos) {
+            foreach ($request->file('fotos_producto', []) as $id => $foto) {
+                $porProducto[$id] = $this->evidencia->guardar($foto, $request->user());
+            }
+            $inspeccion = DB::transaction(function () use ($datos, $request, $archivos, $porProducto) {
                 $usuario = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
                 $this->acceso->autorizar($usuario, 'capturar');
                 $region = $this->acceso->regiones($usuario, 'capturar')->whereKey($datos['region_id'])->first();
@@ -128,34 +138,40 @@ class InspeccionController extends Controller
                 if (Inspeccion::where('supervisor_id', $usuario->id)->where('solicitud_id', $datos['solicitud_id'])->exists()) {
                     throw ValidationException::withMessages(['solicitud_id' => 'La inspección ya se registró.']);
                 }
-                $cantidades = collect($datos['cantidades'] ?? [])->filter(fn ($cantidad) => (int) $cantidad > 0);
-                $catalogo = DB::table('inspeccion_articulos')->whereIn('id', $cantidades->keys())->where('activo', true)
-                    ->whereNotNull('producto_codigo')->lockForUpdate()->get()->keyBy('id');
-                $lineas = [];
-                foreach ($cantidades as $id => $cantidad) {
-                    $articulo = $catalogo->get($id);
-                    if (!$articulo) {
-                        throw ValidationException::withMessages(['cantidades.'.$id => 'El artículo ya no está disponible.']);
-                    }
-                    $lineas[] = ['producto_codigo' => $articulo->producto_codigo, 'etiqueta' => $articulo->etiqueta, 'cantidad' => $cantidad];
+                $lineas = $this->lineas($datos['cantidades'] ?? []);
+                $this->evidencia->validarCaptura($lineas, $porProducto, collect());
+                $fotos = $this->fotosDeProductos($lineas, $porProducto);
+                $directa = (bool) config('flujo.coordinacion_directa');
+                $opciones = app(RegionesCoordinacion::class)->opciones([(int) $region->id], bloquear: $directa)->get($region->id);
+                $coordinador = $directa && $region->coordinador_id
+                    ? $opciones->firstWhere('id', $region->coordinador_id)
+                    : null;
+                $coordinador ??= $opciones->count() === 1 ? $opciones->sole() : null;
+                if ($directa && $lineas->isNotEmpty() && !$coordinador) {
+                    throw ValidationException::withMessages(['region_id' => 'Configura un coordinador responsable activo para esta región antes de solicitar productos.']);
                 }
-                $opciones = app(RegionesCoordinacion::class)->opciones([(int) $region->id])->get($region->id);
                 $fila = Inspeccion::create([
-                    'supervisor_id' => $usuario->id, 'coordinador_id' => $opciones->count() === 1 ? $opciones->sole()->id : null,
+                    'supervisor_id' => $usuario->id, 'coordinador_id' => $coordinador?->id,
                     'proceso_id' => $proceso->id, 'proceso_nombre' => $proceso->nombre,
                     'region_id' => $region->id, 'captura_regional' => true, 'observaciones' => $datos['observaciones'] ?? null,
                     'colaborador_codigo' => $colaborador->codigo, 'puesto' => $colaborador->puesto, 'fecha' => $datos['fecha'],
                     'solicitud_id' => $datos['solicitud_id'],
                 ]);
-                $fila->lineas()->createMany($lineas);
-                $fila->fotos()->createMany($archivos);
+                $fila->lineas()->createMany($lineas->values()->all());
+                $fila->fotos()->createMany([...$archivos, ...$fotos]);
                 $this->acceso->registrarCaptura($usuario, $region->id, $fila->id);
                 app(Auditoria::class)->registrar('flujo', 'registrar_inspeccion', $fila->id, null, ['articulos' => count($lineas), 'proceso_id' => $proceso->id]);
+
+                if ($directa && $coordinador && $lineas->isNotEmpty()) {
+                    app(ConsolidacionInspecciones::class)->generar($usuario, $coordinador, new Registros([$fila]),
+                        'Inspección #'.$fila->id.' · '.Str::limit($colaborador->nombre, 130, ''),
+                        $datos['fecha'], $datos['fecha'], directa: true);
+                }
 
                 return $fila;
             }, 3);
         } catch (\Throwable $e) {
-            foreach ($archivos as $archivo) {
+            foreach ([...$archivos, ...$porProducto] as $archivo) {
                 DocumentoPrivado::descartar($archivo['ruta']);
             }
             throw $e;
@@ -170,15 +186,129 @@ class InspeccionController extends Controller
         return $respuesta->with('success', 'Inspección registrada.');
     }
 
+    private function lineas(array $cantidades): \Illuminate\Support\Collection
+    {
+        $solicitadas = collect($cantidades)->filter(fn ($cantidad) => (int) $cantidad > 0);
+        $catalogo = $this->catalogo()->whereIn('id', $solicitadas->keys())->lockForUpdate()->get()->keyBy('id');
+
+        return $solicitadas->map(function ($cantidad, $id) use ($catalogo) {
+            $articulo = $catalogo->get($id);
+            if (!$articulo) {
+                throw ValidationException::withMessages(['cantidades.'.$id => 'El artículo ya no está disponible.']);
+            }
+
+            return ['producto_codigo' => $articulo->producto_codigo, 'etiqueta' => $articulo->etiqueta, 'cantidad' => (int) $cantidad];
+        });
+    }
+
+    private function catalogo(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('inspeccion_articulos')->where('activo', true)->whereNotNull('producto_codigo');
+    }
+
+    private function fotosDeProductos(\Illuminate\Support\Collection $lineas, array $fotos): array
+    {
+        $resultado = [];
+        foreach ($fotos as $id => $archivo) {
+            $linea = $lineas->get($id);
+            if (!$linea) {
+                throw ValidationException::withMessages(['fotos_producto.'.$id => 'Selecciona la cantidad del producto de esta fotografía.']);
+            }
+            $resultado[] = array_replace($archivo, ['producto_codigo' => $linea['producto_codigo']]);
+        }
+
+        return $resultado;
+    }
+
+    public function edit(Request $request, int $inspeccion)
+    {
+        $fila = $this->capturaEditable($request->user(), $inspeccion);
+        $catalogo = $this->catalogo()->orderBy('orden')->get();
+        $cantidades = $fila->lineas->pluck('cantidad', 'producto_codigo');
+        $costos = $this->evidencia->costos($catalogo->pluck('producto_codigo'));
+
+        return view('flujo.inspeccion-editar', compact('fila', 'catalogo', 'cantidades', 'costos'));
+    }
+
+    public function update(Request $request, int $inspeccion, ConsolidacionInspecciones $consolidacion)
+    {
+        $this->capturaEditable($request->user(), $inspeccion);
+        $datos = $request->validate([
+            'version' => ['required', 'integer'],
+            'cantidades' => ['required', 'array', 'max:1000'], 'cantidades.*' => ['nullable', 'integer', 'min:0'],
+            'observaciones' => ['nullable', 'string', 'max:4000'],
+            'fotos_producto' => ['nullable', 'array', 'max:30'], 'fotos_producto.*' => EvidenciaRequerimiento::IMAGEN,
+        ]);
+        $fotos = [];
+        try {
+            foreach ($request->file('fotos_producto', []) as $id => $archivo) {
+                $fotos[$id] = $this->evidencia->guardar($archivo, $request->user());
+            }
+            DB::transaction(function () use ($request, $inspeccion, $datos, $consolidacion, $fotos) {
+                $fila = $this->capturaEditable($request->user(), $inspeccion, true);
+                $requerimiento = $fila->consolidados()->lockForUpdate()->sole();
+                if ($requerimiento->estado !== 'enviado' || $requerimiento->eventos()->max('id') != $datos['version']) {
+                    throw ValidationException::withMessages(['version' => 'La inspección cambió o ya está en revisión. Abre su versión actual.']);
+                }
+                $lineas = $this->lineas($datos['cantidades']);
+                $catalogo = $this->catalogo()->pluck('producto_codigo');
+                $anteriores = $fila->lineas()->get();
+                $inactivas = $anteriores->whereNotIn('producto_codigo', $catalogo)->map->only(['producto_codigo', 'etiqueta', 'cantidad']);
+                if ($lineas->isEmpty() && $inactivas->isEmpty()) {
+                    throw ValidationException::withMessages(['cantidades' => 'Indica al menos un producto solicitado.']);
+                }
+                $this->evidencia->validarCaptura($lineas, $fotos, $fila->fotos);
+                $cargadas = $this->fotosDeProductos($lineas, $fotos);
+                $antes = ['productos' => $anteriores->pluck('cantidad', 'producto_codigo')->all(), 'observaciones' => $fila->observaciones];
+                $fila->lineas()->delete();
+                $nuevas = $lineas->values()->concat($inactivas);
+                $fila->lineas()->createMany($nuevas->all());
+                $fila->fotos()->createMany($cargadas);
+                $fila->update(['observaciones' => $datos['observaciones'] ?? null]);
+                foreach ($requerimiento->participantes as $participante) {
+                    $participante->necesidades()->delete();
+                }
+                $requerimiento->participantes()->delete();
+                $requerimiento->lineas()->delete();
+                $requerimiento->detalle_individual = false;
+                app(\App\Services\DetalleConsolidado::class)->inicializar($requerimiento);
+                $requerimiento->save();
+                $despues = ['productos' => $nuevas->pluck('cantidad', 'producto_codigo')->all(), 'observaciones' => $fila->observaciones];
+                app(Auditoria::class)->registrar('flujo', 'modificar_inspeccion', $fila->id, $antes, $despues);
+                $consolidacion->evento($requerimiento, $request->user(), 'actualizar_inspeccion', null, ['inspeccion' => $fila->id]);
+            }, 3);
+        } catch (\Throwable $error) {
+            foreach ($fotos as $foto) {
+                DocumentoPrivado::descartar($foto['ruta']);
+            }
+            throw $error;
+        }
+
+        return redirect()->route('flujo.inspecciones.show', $inspeccion)->with('success', 'Inspección actualizada.');
+    }
+
+    private function capturaEditable(User $usuario, int $inspeccion, bool $bloquear = false): Inspeccion
+    {
+        $consulta = $this->acceso->inspecciones($usuario, 'capturar')->where('supervisor_id', $usuario->id)
+            ->whereHas('consolidados', fn ($q) => $q->where('captura_directa', true)->where('estado', 'enviado'));
+
+        return ($bloquear ? $consulta->lockForUpdate() : $consulta)->with('consolidados', 'lineas', 'fotos')->findOrFail($inspeccion);
+    }
+
     public function show(Request $request, int $inspeccion)
     {
-        $inspeccion = $this->acceso->inspecciones($request->user())->with('supervisor', 'region', 'colaborador', 'lineas', 'fotos', 'consolidados')->findOrFail($inspeccion);
+        $inspeccion = $this->acceso->inspecciones($request->user())->with('supervisor', 'region', 'colaborador', 'lineas', 'fotos.responsable', 'consolidados')->findOrFail($inspeccion);
 
-        return view('flujo.inspeccion', compact('inspeccion'));
+        $puedeEditar = (int) $inspeccion->supervisor_id === (int) $request->user()->id
+            && $this->acceso->puede($request->user(), 'capturar')
+            && $inspeccion->consolidados->contains(fn ($fila) => $fila->captura_directa && $fila->estado === 'enviado');
+
+        return view('flujo.inspeccion', compact('inspeccion', 'puedeEditar'));
     }
 
     public function foto(Request $request, int $inspeccion, int $foto)
     {
+        $this->acceso->autorizar($request->user(), 'fotografias');
         $archivo = $this->acceso->inspecciones($request->user())->findOrFail($inspeccion)->fotos()->findOrFail($foto);
 
         return DocumentoPrivado::responder($archivo->ruta, $archivo->nombre);

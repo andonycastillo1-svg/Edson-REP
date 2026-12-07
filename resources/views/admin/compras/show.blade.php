@@ -5,7 +5,7 @@
 @section('content')
 @php($routePrefix = \App\Services\AccesoInventarioOperativo::prefijo(auth()->user()))
 <div class="space-y-4">
-    <x-ui.encabezado :titulo="'Factura '.$compra->no_factura" :descripcion="$compra->proveedor_nombre.' · '.$compra->fecha_compra.' · Compra #'.$compra->id">
+    <x-ui.encabezado :titulo="$compra->no_factura ? 'Factura '.$compra->no_factura : 'Pedido '.$compra->no_pedido" :descripcion="$compra->proveedor_nombre.' · '.($compra->fecha_compra ?? $compra->fecha_pedido).' · Compra #'.$compra->id">
         <x-ui.accion :href="route($routePrefix.'.compras.index')">Volver a compras</x-ui.accion>
     </x-ui.encabezado>
 
@@ -31,7 +31,18 @@
         </div>
     </div>
 
-    <x-sistema.panel titulo="Productos facturados">
+    @if($puedeFacturar)
+        <x-sistema.panel titulo="Asociar factura al pedido">
+            <form method="post" action="{{ route($routePrefix.'.compras.facturar', $compra->id) }}" enctype="multipart/form-data" class="grid items-end gap-3 sm:grid-cols-3">
+                @csrf @method('PATCH')
+                <label class="ui-label">Número de factura<input class="ui-input mt-1" name="no_factura" maxlength="50" required></label>
+                <label class="ui-label">Fecha de factura<input class="ui-input mt-1" name="fecha_compra" type="date" max="{{ today()->toDateString() }}" required></label>
+                <label class="ui-label">Factura en PDF<input class="ui-input mt-1" name="factura_pdf" type="file" accept="application/pdf"></label>
+                <x-ui.accion type="submit" variante="primaria">Asociar factura</x-ui.accion>
+            </form>
+        </x-sistema.panel>
+    @endif
+    <x-sistema.panel titulo="Productos de la compra">
       <div class="ui-table-scroll" tabindex="0" role="region" aria-label="Productos facturados">
         <table class="ui-table">
             <thead class="bg-slate-50 text-slate-600">
@@ -39,7 +50,9 @@
                     <th class="px-4 py-3">Código</th>
                     <th class="px-4 py-3">Producto</th>
                     <th class="px-4 py-3">Categoría</th>
-                    <th class="px-4 py-3 text-right">Cantidad</th>
+                    <th class="px-4 py-3 text-right">Facturadas</th>
+                    <th class="px-4 py-3 text-right">Recibidas</th>
+                    <th class="px-4 py-3 text-right">Pendientes</th>
                     <th class="px-4 py-3 text-right">Precio U.</th>
                     <th class="px-4 py-3 text-right">Valor</th>
                     <x-sistema.cabeceras-campos :tabla="$tablaCampos" />
@@ -52,6 +65,8 @@
                         <td class="px-4 py-3">{{ $d->producto_nombre }}</td>
                         <td class="px-4 py-3">{{ $d->categoria ?? '—' }}</td>
                         <td class="px-4 py-3 text-right font-semibold">{{ number_format($d->cantidad) }}</td>
+                        <td class="px-4 py-3 text-right">{{ number_format($d->cantidad_recibida ?? $d->cantidad) }}</td>
+                        <td class="px-4 py-3 text-right">{{ number_format($d->cantidad - ($d->cantidad_recibida ?? $d->cantidad)) }}</td>
                         <td class="px-4 py-3 text-right">{{ number_format($d->precio_unitario, 2) }}</td>
                         <td class="px-4 py-3 text-right font-bold">{{ number_format($d->valor_total, 2) }}</td>
                         <x-sistema.celdas-campos :tabla="$tablaCampos" :registro="$d->producto_codigo" />
@@ -61,6 +76,10 @@
         </table>
       </div>
     </x-sistema.panel>
+
+    @if($detalles->contains(fn ($detalle) => $detalle->cantidad_recibida !== null))
+        @include('admin.compras.recepciones')
+    @endif
 
     @if($consolidados->isNotEmpty())
         <section class="ui-panel space-y-3 p-4">

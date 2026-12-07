@@ -1,5 +1,8 @@
 <x-sistema.pagina :titulo="'Inspección de '.$inspeccion->colaborador?->nombre" :volver="route('flujo.inspecciones.index')">
     <x-slot:acciones>
+        @if($puedeEditar)
+            <x-ui.accion :href="route('flujo.inspecciones.edit', $inspeccion)">Editar inspección</x-ui.accion>
+        @endif
         @if(app(\App\Services\FlujoAcceso::class)->puede(auth()->user(), 'capturar'))
             <a class="ui-btn-primary" href="{{ route('flujo.inspecciones.create', ['fecha' => $inspeccion->fecha->toDateString(), 'region' => $inspeccion->region_id]) }}">Nueva inspección</a>
         @endif
@@ -27,10 +30,7 @@
         <x-sistema.panel titulo="Observaciones"><p class="whitespace-pre-wrap break-words">{{ $inspeccion->observaciones }}</p></x-sistema.panel>
     @endif
     <x-sistema.panel titulo="Fotografías">
-        @forelse($inspeccion->fotos as $foto)
-            <a class="block py-1 underline" href="{{ route('flujo.inspecciones.foto', [$inspeccion, $foto]) }}">{{ $foto->nombre }}</a>
-        @empty
-            <p class="text-sm">Sin fotografías.</p>
-        @endforelse
+        @include('flujo.fotos-requerimiento', ['fotos' => $inspeccion->fotos])
+        @if($inspeccion->fotos->isEmpty())<p class="text-sm">Sin fotografías.</p>@endif
     </x-sistema.panel>
 </x-sistema.pagina>

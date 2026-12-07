@@ -141,7 +141,20 @@ class ResolverCustodia
 
         $alerta = null;
         $incidencia = null;
+        $referencia = null;
         if ($motivo !== 'buen_estado') {
+            $motivoEconomico = match (true) {
+                $resultado === 'danado' => 'cambio_por_dano',
+                $resultado === 'robado' => 'robo',
+                $resultado === 'sin_retorno' && $bajaVerificada !== null => 'faltante_baja',
+                default => null,
+            };
+            $tratamiento = $motivoEconomico === null ? null : \App\Models\MotivoAsignacion::where('codigo', $motivoEconomico)
+                ->where('activo', true)->value('politica');
+            if ($motivoEconomico === 'faltante_baja' || ($tratamiento !== null && $tratamiento !== 'sin_propuesta')) {
+                $referencia = app(PoliticaReferenciaEconomica::class)->porCustodia($motivoEconomico, $asignacion->costo_unitario,
+                    $asignacion->vida_util_original_meses, $segundos, $periodos, $cantidad);
+            }
             $incidencia = $asignacion->incidencias()->create([
                 'reemplazo_id' => $reemplazoId ?? $asignacion->sustituida_por_id,
                 'registrado_por' => $usuario->id,
@@ -156,6 +169,7 @@ class ResolverCustodia
                     default => 'vencida',
                 },
                 'vida_restante_segundos' => $segundos,
+                'referencia_calculo' => $referencia,
             ]);
             if ($alertaReemplazoId !== null) {
                 AlertaReemplazo::whereKey($alertaReemplazoId)->update(['incidencia_inventario_id' => $incidencia->id]);
@@ -176,6 +190,8 @@ class ResolverCustodia
                         'vida_util_meses' => $asignacion->vida_util_original_meses ?? 0,
                         'meses_restantes' => $segundos === null ? 0 : (int) ceil($segundos / (30 * 86400)),
                         'descuento_aplicable' => false,
+                        'referencia_proporcional' => data_get($referencia, 'importe'),
+                        'referencia_calculo' => $referencia,
                         'estado' => AlertaReemplazo::ESTADO_PENDIENTE,
                         'registrado_por_user_id' => $usuario->id,
                         'cantidad' => $cantidad,
@@ -197,6 +213,6 @@ class ResolverCustodia
                 'reemplazo_id' => $reemplazoId ?? $asignacion->sustituida_por_id, 'motivo_administrativo' => $motivoAdministrativo,
             ]);
 
-        return ['retorno' => $retorno, 'alerta' => $alerta?->id, 'incidencia' => $incidencia?->id, 'periodos' => $periodos, 'vida_restante' => $segundos];
+        return ['retorno' => $retorno, 'alerta' => $alerta?->id, 'incidencia' => $incidencia?->id, 'periodos' => $periodos, 'vida_restante' => $segundos, 'referencia' => $referencia];
     }
 }

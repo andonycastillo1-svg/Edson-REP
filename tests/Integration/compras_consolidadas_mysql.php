@@ -23,9 +23,10 @@ if (!$app->environment('testing') || config('database.default') !== 'mysql' || c
     throw new LogicException('Usa MySQL local y una base desechable edson_*_qa con APP_ENV=testing.');
 }
 
-if (($argv[1] ?? '') === '--comprar') {
+if (in_array($argv[1] ?? null, ['--comprar', '--recibir'], true)) {
     Auth::guard('web')->setUser(User::findOrFail($argv[2]));
-    $peticion = Request::create('/operador/compras', 'POST', json_decode($argv[3], true, flags: JSON_THROW_ON_ERROR),
+    $ruta = $argv[1] === '--recibir' ? '/operador/compras/'.(int) $argv[4].'/recepciones' : '/operador/compras';
+    $peticion = Request::create($ruta, 'POST', json_decode($argv[3], true, flags: JSON_THROW_ON_ERROR),
         server: ['HTTP_ACCEPT' => 'application/json', 'HTTP_REFERER' => '/operador/compras/create']);
     echo "LISTA\n";
     flush();
@@ -117,3 +118,49 @@ foreach (['MISMA', 'DISTINTA'] as $caso) {
 }
 
 echo "MySQL: las compras concurrentes respetan el pendiente del consolidado y los reintentos no repiten la factura ni el movimiento.\n";
+
+
+[$consolidadoRecepcion, $orden] = $preparar($prefijo.'-RECEPCION');
+$orden['recibida'] = [0];
+$orden['recepcion_estimada'] = [today()->addDay()->toDateString()];
+$respuesta = $app->make(HttpKernel::class)->handle(Request::create('/operador/compras', 'POST', $orden,
+    server: ['HTTP_ACCEPT' => 'application/json']));
+comprobar($respuesta->getStatusCode() === 302, 'Debe poder registrarse el pedido sin recibir inventario.');
+$compra = DB::table('compras')->where('no_factura', $orden['no_factura'])->sole();
+$detalle = DB::table('compra_detalles')->where('compra_id', $compra->id)->sole();
+foreach ($usuarios as $cuenta) {
+    DB::table('sistema_permisos_usuario')->insert(['user_id' => $cuenta->id, 'permiso' => 'compras.recibir', 'permitido' => true]);
+}
+
+DB::beginTransaction();
+try {
+    DB::table('compras')->where('id', $compra->id)->lockForUpdate()->first();
+    $procesos = $usuarios->map(function (User $usuario) use ($compra, $detalle) {
+        $carga = ['solicitud_id' => (string) Str::uuid(), 'cantidad' => 3, 'detalle_id' => $detalle->id,
+            'recibida_en' => now()->toDateTimeString()];
+        $proceso = new Process([PHP_BINARY, __FILE__, '--recibir', (string) $usuario->id,
+            json_encode($carga, JSON_THROW_ON_ERROR), (string) $compra->id]);
+        $proceso->setTimeout(15);
+        $proceso->start();
+
+        return $proceso;
+    });
+    $limite = microtime(true) + 10;
+    while (!$procesos->every(fn (Process $p) => str_contains($p->getOutput(), 'LISTA')) && microtime(true) < $limite) {
+        usleep(10000);
+    }
+    comprobar($procesos->every(fn (Process $p) => str_contains($p->getOutput(), 'LISTA')), 'Las dos recepciones deben estar listas.');
+} finally {
+    DB::rollBack();
+}
+$resultados = $procesos->map(function (Process $proceso) {
+    comprobar($proceso->wait() === 0, $proceso->getErrorOutput());
+    $lineas = explode("\n", trim($proceso->getOutput()));
+
+    return json_decode(end($lineas), true, flags: JSON_THROW_ON_ERROR);
+});
+comprobar($resultados->pluck('estado')->sort()->values()->all() === [302, 422], 'Una de las recepciones concurrentes debe exceder el pendiente.');
+comprobar(DB::table('compra_recepciones')->where('compra_detalle_id', $detalle->id)->count() === 1, 'La recepción debe crear un solo respaldo.');
+comprobar((int) DB::table('inventarios')->where('producto_codigo', $detalle->producto_codigo)->sum('cantidad') === 3, 'El saldo solo puede incluir la recepción ganadora.');
+
+echo "MySQL: las recepciones concurrentes bloquean la factura y aplican una única entrada verificable.\n";

@@ -16,8 +16,14 @@
             <div><dt class="font-bold">Bodega</dt><dd>{{ $alerta->bodega_nombre ?? 'No registrada' }}</dd></div>
             <div><dt class="font-bold">Observaciones</dt><dd class="whitespace-pre-wrap">{{ $alerta->incidencia?->observaciones ?? $alerta->detalle ?? '—' }}</dd></div>
         </dl>
-        @if($alerta->referencia_proporcional !== null)
-            <p class="rounded-lg bg-slate-50 p-3 text-sm"><strong>Referencia económica para revisión de RR. HH.</strong> Q {{ number_format((float) $alerta->referencia_proporcional, 2) }}. La decisión se documenta en el seguimiento de RR. HH.</p>
+        @php
+            $calculo = $alerta->referencia_calculo;
+            $importe = $calculo['total'] ?? $alerta->referencia_proporcional;
+        @endphp
+        @if($importe !== null)
+            <p class="rounded-lg bg-slate-50 p-3 text-sm"><strong>Referencia económica para revisión de RR. HH.</strong> Q {{ number_format((float) $importe, 2) }}. La decisión se documenta en el seguimiento de RR. HH.</p>
+        @elseif(!empty($calculo['falta']))
+            <p class="ui-alert-warning">No calculable · {{ implode(' · ', $calculo['falta']) }}</p>
         @elseif($alerta->politica_motivo === 'proporcional')
             <p class="ui-alert-warning">Referencia no calculable. Verifica la fecha de recepción, la vida útil y el costo histórico de la asignación anterior.</p>
         @elseif($alerta->motivo_revision === \App\Models\AlertaReemplazo::REEMPLAZO_SIN_DATOS)

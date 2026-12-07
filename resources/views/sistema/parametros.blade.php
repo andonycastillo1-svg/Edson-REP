@@ -37,6 +37,9 @@
                 </label>
             </div>
         </x-sistema.panel>
+        @if(app(\App\Sistema\Permisos::class)->esSuperadministrador(auth()->user()))
+            @include('sistema.parametros-operativos')
+        @endif
         <button type="submit" class="ui-btn-primary">Guardar parámetros generales</button>
     </form>
 
