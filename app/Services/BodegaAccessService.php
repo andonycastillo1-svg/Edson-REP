@@ -73,10 +73,10 @@ class BodegaAccessService
     {
         $id = app(\App\Sistema\Ajustes::class)->general('bodega_principal');
         if ($id !== null) {
-            return Bodega::find($id);
+            return Bodega::activos()->find($id);
         }
 
-        return Bodega::where('tipo', 'Principal')->orderBy('id')->first();
+        return Bodega::activos()->where('tipo', 'Principal')->orderBy('id')->first();
     }
 
     public function tieneHistorialOperativo(): bool

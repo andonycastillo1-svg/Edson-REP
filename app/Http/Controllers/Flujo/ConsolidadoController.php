@@ -121,7 +121,7 @@ class ConsolidadoController extends Controller
             $candidatos = $opciones->first()?->filter(fn ($usuario) => $opciones->every(fn ($grupo) => $grupo->contains('id', $usuario->id))) ?? collect();
         }
         $editar = $acciones->contains('ajustar');
-        $productos = $editar ? Producto::orderBy('nombre')->get(['codigo', 'nombre']) : collect();
+        $productos = $editar ? Producto::activos()->orderBy('nombre')->get(['codigo', 'nombre']) : collect();
         $vista = $request->query('vista') === 'resumen' ? 'resumen' : 'colaborador';
         $puedeCompras = $this->acceso->puede($usuario, 'compras');
         $constancias = $puedeCompras ? $consolidado->constancias : collect();
@@ -182,7 +182,7 @@ class ConsolidadoController extends Controller
             'colaborador_codigo' => ['nullable', 'string', 'max:255'],
             'cantidades' => ['nullable', 'array', 'max:1000'],
             'cantidades.*' => ['required', ...$cantidadEntera],
-            'producto_codigo' => ['nullable', 'string', 'exists:productos,codigo', 'required_with:cantidad_nueva'],
+            'producto_codigo' => ['nullable', 'string', Rule::exists('productos', 'codigo')->where('activo', true), 'required_with:cantidad_nueva'],
             'cantidad_nueva' => ['nullable', 'required_with:producto_codigo', ...$cantidadEntera],
             'version' => ['required', 'integer', 'min:1'],
             'fotos_ajuste' => ['nullable', 'array', 'max:30', Rule::prohibitedIf($accion !== 'ajustar')],

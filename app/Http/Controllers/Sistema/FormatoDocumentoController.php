@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Sistema;
 use App\Http\Controllers\Controller;
 use App\Services\FormatosDocumento;
 use App\Sistema\Auditoria;
+use App\Sistema\IdentidadEmpresa;
 use App\Sistema\Permisos;
 use App\Sistema\Seguridad;
 use Dompdf\Dompdf;
@@ -19,10 +20,15 @@ class FormatoDocumentoController extends Controller
     public function index(Request $request)
     {
         abort_unless(app(Permisos::class)->esSuperadministrador($request->user()), 403);
-        $tipo = $request->query('tipo', 'asignacion');
+        $tipo = $request->query('tipo');
+        if ($tipo === null) {
+            $tipos = collect(FormatosDocumento::TIPOS)->map(fn ($nombre, $clave) => $this->formatos->vigente($clave));
+
+            return view('sistema.formatos-documento', compact('tipo', 'tipos'));
+        }
         abort_unless(is_string($tipo) && isset(FormatosDocumento::TIPOS[$tipo]), 404);
         $vigente = $this->formatos->vigente($tipo);
-        $formato = $this->formatos->fusionar($tipo, $vigente->configuracion);
+        $formato = $this->formatos->fusionar($tipo, $vigente->configuracion, app(IdentidadEmpresa::class)->datos());
         $campos = $this->formatos->campos($tipo);
         $versiones = DB::table('documento_formatos')->where('tipo', $tipo)->latest('id')->paginate(10)->withQueryString();
 
@@ -33,6 +39,56 @@ class FormatoDocumentoController extends Controller
     {
         $datos = $this->validar($request, $tipo);
         $formato = $this->formatos->preparar($tipo, $datos);
+        $base = $this->formatos->fusionar($tipo, null, app(IdentidadEmpresa::class)->datos());
+        $formato += ['moneda' => $base['moneda'], 'identidad' => $base['identidad']];
+
+        return $this->muestra($request, $tipo, $formato);
+    }
+
+    public function consultarVersion(Request $request, string $tipo, int $version)
+    {
+        if ($version === 0) {
+            abort_unless(app(Permisos::class)->esSuperadministrador($request->user()), 403);
+            abort_unless(isset(FormatosDocumento::TIPOS[$tipo]), 404);
+
+            return $this->muestra($request, $tipo, $this->formatos->fusionar($tipo, null, app(IdentidadEmpresa::class)->datos()));
+        }
+        $fila = $this->version($request, $tipo, $version);
+
+        return $this->muestra($request, $tipo, $this->formatos->fusionar($tipo, $fila->configuracion));
+    }
+
+    public function restaurar(Request $request, string $tipo, int $version, Seguridad $seguridad, Auditoria $auditoria)
+    {
+        $fila = $this->version($request, $tipo, $version);
+        $clave = $request->validate(['current_password' => ['required', 'string', 'max:255']])['current_password'];
+        $seguridad->cambiar($request->user(), $clave, function ($actor) use ($tipo, $fila, $auditoria) {
+            $antes = $this->formatos->vigente($tipo)->id;
+            if ($antes === $fila->id) {
+                return;
+            }
+            $nueva = DB::table('documento_formatos')->insertGetId([
+                'tipo' => $tipo, 'configuracion' => $fila->configuracion,
+                'publicado_por' => $actor->id, 'created_at' => now(),
+            ]);
+            $auditoria->registrar('sistema', 'restaurar_formato_documento', $tipo, ['version' => $antes], [
+                'version' => $nueva, 'restaurada_desde' => $fila->id,
+            ]);
+        });
+
+        return redirect()->route('sistema.documentos', ['tipo' => $tipo])->with('ok', 'Plantilla vigente actualizada.');
+    }
+
+    private function version(Request $request, string $tipo, int $version): object
+    {
+        abort_unless(app(Permisos::class)->esSuperadministrador($request->user()), 403);
+        abort_unless(isset(FormatosDocumento::TIPOS[$tipo]), 404);
+
+        return DB::table('documento_formatos')->where('tipo', $tipo)->where('id', $version)->firstOrFail();
+    }
+
+    private function muestra(Request $request, string $tipo, array $formato)
+    {
         $visible = $formato['campos'];
         $datosMuestra = $tipo === 'traslado'
             ? ['Origen' => 'Bodega Central Demo', 'Destino' => 'Bodega Norte Demo', 'Estado' => 'Pendiente']
@@ -55,7 +111,7 @@ class FormatoDocumentoController extends Controller
         }
         if (in_array('valor', $visible, true)) {
             $columnas[] = 'Costo unitario';
-            $articulo[] = 'Q 55.00';
+            $articulo[] = IdentidadEmpresa::simbolo($formato['moneda'] ?? null).' 55.00';
         }
         $muestra = view('documentos.hoja', [
             'formato' => $formato, 'referencia' => 'Muestra · Datos ficticios',

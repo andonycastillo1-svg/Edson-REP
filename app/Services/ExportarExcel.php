@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Sistema\IdentidadEmpresa;
 use DateTimeInterface;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
@@ -138,7 +139,8 @@ class ExportarExcel
         $tipos = '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
             .'<Default Extension="xml" ContentType="application/xml"/>'
             .'<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-            .'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
+            .'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+            .'<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>';
         $relaciones = '<Relationship Id="estilos" Type="'.self::REL.'/styles" Target="styles.xml"/>';
         $libro = '';
         foreach ($hojas as $i => $hoja) {
@@ -152,7 +154,13 @@ class ExportarExcel
             $libro .= '<sheet name="Datos '.$numero.'" sheetId="'.$numero.'" r:id="rId'.$numero.'"/>';
         }
         $zip->addFromString('[Content_Types].xml', '<Types xmlns="'.self::TIPOS.'">'.$tipos.'</Types>');
-        $zip->addFromString('_rels/.rels', '<Relationships xmlns="'.self::REL_PAQUETE.'"><Relationship Id="libro" Type="'.self::REL.'/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+        $zip->addFromString('_rels/.rels', '<Relationships xmlns="'.self::REL_PAQUETE.'">'
+            .'<Relationship Id="libro" Type="'.self::REL.'/officeDocument" Target="xl/workbook.xml"/>'
+            .'<Relationship Id="propiedades" Type="'.self::REL.'/extended-properties" Target="docProps/app.xml"/>'
+            .'</Relationships>');
+        $empresa = htmlspecialchars(app(IdentidadEmpresa::class)->valor('empresa'), ENT_XML1 | ENT_SUBSTITUTE | ENT_DISALLOWED, 'UTF-8');
+        $zip->addFromString('docProps/app.xml', '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
+            .'<Company>'.$empresa.'</Company></Properties>');
         $zip->addFromString('xl/_rels/workbook.xml.rels', '<Relationships xmlns="'.self::REL_PAQUETE.'">'.$relaciones.'</Relationships>');
         $zip->addFromString('xl/workbook.xml', '<workbook xmlns="'.self::NS.'" xmlns:r="'.self::REL.'"><bookViews><workbookView/></bookViews><sheets>'.$libro.'</sheets></workbook>');
         $zip->addFromString('xl/styles.xml', '<styleSheet xmlns="'.self::NS.'">'

@@ -61,7 +61,7 @@
                             <p>{{ $alerta->producto?->nombre ?? $alerta->producto_codigo }}</p></td>
                         <td class="p-3">{{ $alerta->motivo_etiqueta }}
                             @if($alerta->referencia_proporcional !== null)
-                                <p class="text-xs text-muted">Referencia por unidad: Q {{ number_format((float) $alerta->referencia_proporcional, 2) }}</p>
+                                <p class="text-xs text-muted">Referencia por unidad: {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format((float) $alerta->referencia_proporcional, 2) }}</p>
                             @endif
                         </td>
                         <td class="p-3">{{ $alerta->fecha_incidente?->format('d/m/Y H:i') ?? 'Desconocida' }}</td>

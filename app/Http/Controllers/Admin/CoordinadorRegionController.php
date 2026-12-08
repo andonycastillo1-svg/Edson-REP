@@ -15,7 +15,7 @@ class CoordinadorRegionController extends Controller
     public function edit(Request $request, User $usuario)
     {
         $this->autorizar($request, $usuario);
-        $regiones = Region::with('coordinador')->orderBy('nombre')->get();
+        $regiones = Region::with('coordinador')->where(fn ($q) => $q->where('activa', true)->orWhere('coordinador_id', $usuario->id))->orderBy('nombre')->get();
         $historial = DB::table('region_coordinador_historial as h')->join('regiones as r', 'r.id', '=', 'h.region_id')
             ->join('users as actor', 'actor.id', '=', 'h.user_id')->leftJoin('users as anterior', 'anterior.id', '=', 'h.anterior_id')
             ->leftJoin('users as nuevo', 'nuevo.id', '=', 'h.coordinador_id')

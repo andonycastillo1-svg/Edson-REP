@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Sistema\IdentidadEmpresa;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 class FormatosDocumento
@@ -39,9 +41,18 @@ class FormatosDocumento
             ?? (object) ['id' => null, 'configuracion' => null];
     }
 
-    public function fusionar(string $tipo, ?string $configuracion): array
+    public function fusionar(string $tipo, ?string $configuracion, ?array $identidad = null): array
     {
-        return ($configuracion ? json_decode($configuracion, true, flags: JSON_THROW_ON_ERROR) : []) + $this->base($tipo);
+        $base = $this->base($tipo);
+        if ($identidad !== null) {
+            $base['empresa'] = $identidad['empresa'];
+            $base['condiciones'] = str_replace('Grupo Net Solutions', $identidad['razon_social'] ?? $identidad['empresa'], $base['condiciones']);
+            $base['logo_uri'] = IdentidadEmpresa::logoUri($identidad['logo'] ?? null) ?? $base['logo_uri'];
+            $base['identidad'] = Arr::only($identidad, ['razon_social', 'direccion', 'telefono', 'correo_corporativo', 'identificacion_tributaria', 'pais']);
+            $base['moneda'] = $identidad['moneda'];
+        }
+
+        return ($configuracion ? json_decode($configuracion, true, flags: JSON_THROW_ON_ERROR) : []) + $base;
     }
 
     public function emitir(string $tipo, string $registro): array
@@ -51,30 +62,54 @@ class FormatosDocumento
         if (!$version) {
             DB::table('documento_versiones_emitidas')->insertOrIgnore([
                 'tipo' => $tipo, 'registro' => $registro, 'formato_id' => $this->vigente($tipo)->id, 'created_at' => now(),
+                'identidad' => json_encode(app(IdentidadEmpresa::class)->datos(), JSON_THROW_ON_ERROR),
             ]);
             $version = $consulta->first();
         }
 
-        return $this->configuracionEmitida($tipo, $version->formato_id);
+        return $this->configuracionEmitida($tipo, $version);
     }
 
     public function emitido(string $tipo, string $registro): array
     {
-        $id = DB::table('documento_versiones_emitidas')->where(compact('tipo', 'registro'))->value('formato_id');
+        $version = DB::table('documento_versiones_emitidas')->where(compact('tipo', 'registro'))->first();
 
-        return $this->configuracionEmitida($tipo, $id);
+        return $this->configuracionEmitida($tipo, $version);
     }
 
-    private function configuracionEmitida(string $tipo, ?int $id): array
+    public function fijarIdentidadVehiculo(string $tipo, string $registro): void
     {
+        $identidad = Arr::only(app(IdentidadEmpresa::class)->datos(), ['empresa', 'logo']);
+        DB::table('documento_versiones_emitidas')->insertOrIgnore([
+            'tipo' => $tipo, 'registro' => $registro,
+            'identidad' => json_encode($identidad, JSON_THROW_ON_ERROR), 'created_at' => now(),
+        ]);
+    }
+
+    public function identidadVehiculo(string $tipo, string $registro): array
+    {
+        $datos = DB::table('documento_versiones_emitidas')->where(compact('tipo', 'registro'))->value('identidad');
+        $identidad = $datos ? json_decode($datos, true, flags: JSON_THROW_ON_ERROR) : [];
+
+        return [
+            'empresa' => $identidad['empresa'] ?? IdentidadEmpresa::EMPRESA_ANTERIOR,
+            'logo' => IdentidadEmpresa::logoUri($identidad['logo'] ?? null),
+        ];
+    }
+
+    private function configuracionEmitida(string $tipo, ?object $version): array
+    {
+        $id = $version->formato_id ?? null;
+        $identidad = isset($version->identidad) ? json_decode($version->identidad, true, flags: JSON_THROW_ON_ERROR) : null;
         $configuracion = $id === null ? null : DB::table('documento_formatos')->where('id', $id)->value('configuracion');
 
-        return $this->fusionar($tipo, $configuracion) + ['predeterminado' => $id === null];
+        return $this->fusionar($tipo, $configuracion, $identidad) + ['predeterminado' => $id === null && empty($identidad['logo'])];
     }
 
     public function preparar(string $tipo, array $datos): array
     {
-        $anterior = $this->fusionar($tipo, $this->vigente($tipo)->configuracion);
+        $identidad = app(IdentidadEmpresa::class)->datos();
+        $anterior = $this->fusionar($tipo, $this->vigente($tipo)->configuracion, $identidad);
         $logo = $datos['logo'] ?? null;
         $config = collect(self::TEXTOS)->mapWithKeys(fn ($etiqueta, $campo) => [$campo => $datos[$campo] ?? ''])->all();
         $config['campos'] = $datos['campos'] ?? [];
@@ -82,7 +117,7 @@ class FormatosDocumento
         $config['ancho_logo'] = (int) $datos['ancho_logo'];
         $config['logo_uri'] = $logo instanceof UploadedFile
             ? 'data:'.$logo->getMimeType().';base64,'.base64_encode($logo->get())
-            : (($datos['restaurar_logo'] ?? false) ? $this->base($tipo)['logo_uri'] : $anterior['logo_uri']);
+            : (($datos['restaurar_logo'] ?? false) ? $this->fusionar($tipo, null, $identidad)['logo_uri'] : $anterior['logo_uri']);
 
         return $config;
     }
@@ -99,7 +134,7 @@ Por este acto me reconozco responsable ante Grupo Net Solutions de cualquier da�
 • Permitir que la herramienta y equipo sean objeto de inspecciones, auditorías o revisiones por parte de mis superiores, sin previo aviso, para verificar su estado en cualquier momento.
 TEXTO;
         return [
-            'empresa' => 'Grupo NetSolutions', 'encabezado' => '', 'titulo' => self::TIPOS[$tipo], 'departamento' => '',
+            'empresa' => IdentidadEmpresa::EMPRESA_ANTERIOR, 'encabezado' => '', 'titulo' => self::TIPOS[$tipo], 'departamento' => '',
             'introduccion' => '', 'condiciones' => $tipo === 'asignacion' ? $condiciones : '',
             'aceptacion' => $tipo === 'asignacion' ? 'He leído y acepto las condiciones del uso de herramienta y equipo de la empresa.' : '',
             'firma_1' => $tipo === 'devolucion' ? 'Firma de quien registra' : 'Firma de quien entrega',

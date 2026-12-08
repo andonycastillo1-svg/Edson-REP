@@ -18,6 +18,8 @@ use App\Services\DocumentoPrivado;
 use App\Services\ExportarExcel;
 use App\Services\ExportacionesOperativas;
 use App\Services\InventarioStockService;
+use App\Services\FormatosDocumento;
+use App\Services\VigenciaOperativa;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -69,13 +71,14 @@ class AsignacionVehiculoController extends Controller
             ->orderBy('nombre')
             ->get();
 
-        $bodegas = Bodega::orderBy('nombre')
+        $bodegas = Bodega::activos()->orderBy('nombre')
             ->get();
 
         $inventarios = Inventario::with(['producto', 'bodega'])
             ->disponiblesAgrupados()
+            ->whereHas('bodega', fn ($bodega) => $bodega->activos())
             ->whereHas('producto', function ($query) {
-                $query->whereRaw('LOWER(TRIM(categoria)) = ?', ['refacciones']);
+                $query->activos()->whereRaw('LOWER(TRIM(categoria)) = ?', ['refacciones']);
             })
             ->orderBy('producto_codigo')
             ->get();
@@ -115,6 +118,9 @@ class AsignacionVehiculoController extends Controller
 
         try {
             $asignacion = DB::transaction(function () use ($data, $stock, $productos, $campos) {
+                $vigencia = app(VigenciaOperativa::class);
+                $vigencia->bodegas(array_column($productos, 'bodega_id'), 'productos');
+                $vigencia->productos(array_column($productos, 'producto_codigo'), 'productos');
                 Vehiculo::whereKey($data['vehiculo_vin'])->lockForUpdate()->firstOrFail();
                 $colaborador = Colaborador::whereKey($data['colaborador_codigo'])->lockForUpdate()->firstOrFail();
                 if ($colaborador->estado !== 'Activo'
@@ -132,6 +138,8 @@ class AsignacionVehiculoController extends Controller
                     'observaciones_asignacion' => $data['observaciones_asignacion'] ?? null,
                     'activa' => true,
                 ]);
+
+                app(FormatosDocumento::class)->fijarIdentidadVehiculo('vehiculo-asignacion', (string) $asignacion->id);
 
                 Vehiculo::where('vin', $data['vehiculo_vin'])
                     ->update(['estado' => 'En uso']);
@@ -231,6 +239,8 @@ class AsignacionVehiculoController extends Controller
                 'activa' => false,
             ]);
 
+            app(FormatosDocumento::class)->fijarIdentidadVehiculo('vehiculo-devolucion', (string) $asignacion->id);
+
             Vehiculo::where('vin', $asignacion->vehiculo_vin)
                 ->update(['estado' => 'Disponible']);
 
@@ -298,14 +308,18 @@ class AsignacionVehiculoController extends Controller
     {
         $asignacion->load(['vehiculo', 'colaborador', 'productos.producto']);
 
-        return view('admin.vehiculos.asignaciones.pdf_asignacion', compact('asignacion'));
+        $identidad = app(FormatosDocumento::class)->identidadVehiculo('vehiculo-asignacion', (string) $asignacion->id);
+
+        return view('admin.vehiculos.asignaciones.pdf_asignacion', compact('asignacion', 'identidad'));
     }
 
     public function pdfDesasignacion(AsignacionVehiculo $asignacion)
     {
         $asignacion->load(['vehiculo', 'colaborador', 'productos.producto']);
 
-        return view('admin.vehiculos.asignaciones.pdf_desasignacion', compact('asignacion'));
+        $identidad = app(FormatosDocumento::class)->identidadVehiculo('vehiculo-devolucion', (string) $asignacion->id);
+
+        return view('admin.vehiculos.asignaciones.pdf_desasignacion', compact('asignacion', 'identidad'));
     }
 
     public function subirPdfFirmado(Request $request, AsignacionVehiculo $asignacion)

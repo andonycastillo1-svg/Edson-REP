@@ -14,6 +14,7 @@ use App\Models\Bodega;
 use App\Models\Role;
 use App\Models\Region;
 use App\Services\RegionesCoordinacion;
+use App\Services\VigenciaOperativa;
 use App\Models\User;
 use App\Services\NotificacionService;
 use Illuminate\Http\Request;
@@ -26,6 +27,8 @@ class UsuarioController extends Controller
     {
         $q = trim((string) $request->query('q', ''));
         $roleId = $request->query('role_id');
+        $estado = $request->validate(['estado' => ['nullable', Rule::in(['activos', 'inactivos', 'todos'])]])['estado']
+            ?? ($request->boolean('xlsx') ? 'todos' : 'activos');
 
         $consulta = User::with(['role', 'bodega', 'creator.role', 'supervisoresAsignados', 'almacenistasAsignados'])
             ->when(!$this->esAdmin(), function ($query) {
@@ -37,6 +40,7 @@ class UsuarioController extends Controller
                         ->orWhere('email', 'like', "%{$q}%");
                 });
             })
+            ->when($estado !== 'todos', fn ($query) => $query->where('acceso_activo', $estado === 'activos'))
             ->when($roleId, fn ($query) => $query->where('role_id', $roleId));
         app(ConsultaCampos::class)->filtrar($consulta, $request, 'usuarios');
         if ($request->boolean('xlsx')) {
@@ -55,15 +59,15 @@ class UsuarioController extends Controller
 
         $tablaCampos = app(Presentacion::class)->operativa('usuarios', $request->user(), $usuarios->pluck('id'));
 
-        return view('admin.usuarios.index', compact('usuarios', 'rolesFiltro', 'tablaCampos'));
+        return view('admin.usuarios.index', compact('usuarios', 'rolesFiltro', 'tablaCampos', 'estado'));
     }
 
     public function create()
     {
         $roles = $this->rolesPermitidosParaGestion();
         $coordinadores = $this->coordinadores();
-        $bodegas = Bodega::orderBy('nombre')->get();
-        $regionesOperativas = Region::with('coordinador')->orderBy('nombre')->get();
+        $bodegas = Bodega::activos()->orderBy('nombre')->get();
+        $regionesOperativas = Region::with('coordinador')->where('activa', true)->orderBy('nombre')->get();
 
         $rolAlmacenistaId = $this->rolAlmacenistaId();
         $rolSupervisorId = $this->rolSupervisorId();
@@ -100,7 +104,7 @@ class UsuarioController extends Controller
             'bodega_id' => [
                 Rule::requiredIf(fn () => $ambito === $rolAlmacenistaId),
                 'nullable',
-                'exists:bodegas,id',
+                Rule::exists('bodegas', 'id')->where('activo', true),
             ],
 
             'coordinador_id' => $this->reglasCoordinador($ambito),
@@ -125,6 +129,7 @@ class UsuarioController extends Controller
             $seguridad->bloquear();
             $rol = Role::findOrFail($data['role_id']);
             abort_unless($seguridad->rolAsignable($request->user(), $rol), 403);
+            $this->validarNuevasRelaciones($data);
             $usuario = User::create([
                 'name' => $data['name'],
                 'email' => $data['email'],
@@ -176,8 +181,8 @@ class UsuarioController extends Controller
 
         $roles = $this->rolesPermitidosParaGestion();
         $coordinadores = $this->coordinadores();
-        $bodegas = Bodega::orderBy('nombre')->get();
-        $regionesOperativas = Region::with('coordinador')->orderBy('nombre')->get();
+        $bodegas = Bodega::activos()->orderBy('nombre')->get();
+        $regionesOperativas = Region::with('coordinador')->where('activa', true)->orderBy('nombre')->get();
 
         $rolAlmacenistaId = $this->rolAlmacenistaId();
         $rolSupervisorId = $this->rolSupervisorId();
@@ -188,7 +193,20 @@ class UsuarioController extends Controller
             ->orderBy('name')
             ->get();
 
-        $usuario->load('almacenistasAsignados', 'regionesOperativas', 'regionesCoordinadas');
+        $usuario->load('role', 'bodega', 'coordinador', 'almacenistasAsignados', 'regionesOperativas', 'regionesCoordinadas');
+        if ($usuario->role?->activo === false) {
+            $roles->push($usuario->role);
+        }
+        if ($usuario->bodega?->activo === false) {
+            $bodegas->push($usuario->bodega);
+        }
+        if (app(Permisos::class)->permite(auth()->user(), 'flujo.configurar') &&
+            app(Permisos::class)->permite(auth()->user(), 'usuarios.relaciones') && $usuario->coordinador &&
+            !$coordinadores->contains('id', $usuario->coordinador_id)) {
+            $coordinadores->push($usuario->coordinador);
+        }
+        $almacenistas = $almacenistas->merge($usuario->almacenistasAsignados)->unique('id');
+        $regionesOperativas = $regionesOperativas->merge($usuario->regionesOperativas)->merge($usuario->regionesCoordinadas)->unique('id')->sortBy('nombre');
 
         return view('admin.usuarios.edit', compact(
             'usuario',
@@ -211,7 +229,12 @@ class UsuarioController extends Controller
         $rolSupervisorId = $this->rolSupervisorId();
 
         $rolesPermitidos = $this->rolesPermitidosParaGestion()->pluck('id')->all();
+        $mismoRol = $request->integer('role_id') === (int) $usuario->role_id;
+        if ($mismoRol) {
+            $rolesPermitidos[] = $usuario->role_id;
+        }
         $ambito = Role::find($request->integer('role_id'))?->ambito();
+        $almacenistaAnteriorId = $usuario->almacenistasAsignados()->value('users.id');
         $almacenistasValidos = User::deAmbito($rolAlmacenistaId)->select('users.id');
 
         $rules = [
@@ -223,14 +246,16 @@ class UsuarioController extends Controller
             'bodega_id' => [
                 Rule::requiredIf(fn () => $ambito === $rolAlmacenistaId),
                 'nullable',
-                'exists:bodegas,id',
+                Rule::exists('bodegas', 'id')->where(fn ($q) => $q->where(fn ($b) => $b->where('activo', true)
+                    ->orWhere('id', $mismoRol ? $usuario->bodega_id : null))),
             ],
 
-            'coordinador_id' => $this->reglasCoordinador($ambito),
+            'coordinador_id' => $this->reglasCoordinador($ambito, $mismoRol ? $usuario->coordinador_id : null),
             'almacenista_id' => [
                 Rule::requiredIf(fn () => $ambito === $rolSupervisorId),
                 'nullable',
-                Rule::exists('users', 'id')->where(fn ($query) => $query->whereIn('id', $almacenistasValidos)),
+                Rule::exists('users', 'id')->where(fn ($query) => $query->where(fn ($q) => $q->whereIn('id', $almacenistasValidos)
+                    ->orWhere('id', $mismoRol ? $almacenistaAnteriorId : null))),
             ],
         ];
 
@@ -241,14 +266,15 @@ class UsuarioController extends Controller
 
             return redirect()->route($this->usuariosRoutePrefix().'.usuarios.index')->with('ok', 'Usuario actualizado correctamente.');
         }
-        $almacenistaAnteriorId = $usuario->almacenistasAsignados()->value('users.id');
-
         $campos = app(ValoresCampos::class);
         DB::transaction(function () use ($request, $data, $usuario, $rolAlmacenistaId, $rolSupervisorId, $campos, $seguridad) {
             $seguridad->bloquear();
             $usuario = User::whereKey($usuario->id)->lockForUpdate()->firstOrFail();
             $rol = Role::findOrFail($data['role_id']);
-            abort_unless($seguridad->puedeGestionar($request->user(), $usuario) && $seguridad->rolAsignable($request->user(), $rol), 403);
+            abort_unless($seguridad->puedeGestionar($request->user(), $usuario)
+                && ($seguridad->rolAsignable($request->user(), $rol) ||
+                    ($rol->activo === false && (int) $rol->id === (int) $usuario->role_id)), 403);
+            $this->validarNuevasRelaciones($data, $usuario);
             abort_if($request->user()->is($usuario) && (int) $usuario->role_id !== (int) $rol->id, 403);
             $ambitoAnterior = $usuario->rolOperativo();
             $antes = $usuario->only(['role_id', 'bodega_id', 'coordinador_id']);
@@ -337,6 +363,24 @@ class UsuarioController extends Controller
             ->with('ok', 'Usuario desactivado.');
     }
 
+    private function validarNuevasRelaciones(array $datos, ?User $actual = null): void
+    {
+        $mismoRol = (int) ($actual?->role_id ?? 0) === (int) $datos['role_id'];
+        if (isset($datos['bodega_id']) && (!$mismoRol || (int) $actual->bodega_id !== (int) $datos['bodega_id'])) {
+            app(VigenciaOperativa::class)->bodegas([$datos['bodega_id']]);
+        }
+        $anteriores = [
+            'coordinador_id' => $actual?->coordinador_id,
+            'almacenista_id' => $actual?->almacenistasAsignados()->value('users.id'),
+        ];
+        foreach (['coordinador_id' => 5, 'almacenista_id' => 2] as $campo => $ambito) {
+            if (isset($datos[$campo]) && (!$mismoRol || (int) $anteriores[$campo] !== (int) $datos[$campo])
+                && !User::deAmbito($ambito)->whereKey($datos[$campo])->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([$campo => 'Selecciona un responsable activo.']);
+            }
+        }
+    }
+
     private function coordinadores(): \Illuminate\Support\Collection
     {
         return app(Permisos::class)->permite(auth()->user(), 'flujo.configurar') && app(Permisos::class)->permite(auth()->user(), 'usuarios.relaciones')
@@ -355,7 +399,7 @@ class UsuarioController extends Controller
         ];
     }
 
-    private function reglasCoordinador(?int $ambito): array
+    private function reglasCoordinador(?int $ambito, ?int $anterior = null): array
     {
         $permitido = $ambito === $this->rolSupervisorId() && app(Permisos::class)->permite(auth()->user(), 'flujo.configurar')
             && app(Permisos::class)->permite(auth()->user(), 'usuarios.relaciones');
@@ -365,7 +409,8 @@ class UsuarioController extends Controller
 
         return [
             Rule::requiredIf(fn () => User::deAmbito(5)->exists()), 'nullable', 'integer',
-            Rule::exists('users', 'id')->where(fn ($q) => $q->whereIn('id', User::deAmbito(5)->select('users.id'))),
+            Rule::exists('users', 'id')->where(fn ($q) => $q->where(fn ($estado) =>
+                $estado->whereIn('id', User::deAmbito(5)->select('users.id'))->orWhere('id', $anterior))),
         ];
     }
 

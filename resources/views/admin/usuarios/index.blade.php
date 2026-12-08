@@ -79,6 +79,7 @@
                 </div>
 
                 <div class="flex gap-2">
+                    <x-sistema.filtro-estado :estado="$estado" />
                     <button
                         type="submit"
                         class="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800">

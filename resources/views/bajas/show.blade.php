@@ -70,7 +70,7 @@
                                 </td>
                             @endforeach
                             @if($expediente)
-                                <td>{{ $fila->custodia['costo'] === null ? 'Sin dato' : 'Q '.number_format($fila->custodia['costo'], 2) }}</td>
+                                <td>{{ $fila->custodia['costo'] === null ? 'Sin dato' : app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda().' '.number_format($fila->custodia['costo'], 2) }}</td>
                                 <td>{{ $fila->custodia['meses'] ? $fila->custodia['meses'].' meses' : 'Sin dato' }}</td>
                             @endif
                         </tr>
@@ -93,13 +93,13 @@
                                     <tr>
                                         <th scope="row">{{ $fila->custodia['producto'] }}<span class="block text-sm font-normal">{{ $fila->custodia['codigo'] }} · {{ $condiciones[$condicion] }}</span></th>
                                         <td>{{ $info['cantidad'] }}</td>
-                                        <td>@if($fila->custodia['costo'] !== null) Q {{ number_format($fila->custodia['costo'], 2) }} / Q {{ number_format($info['costo_total'], 2) }} @else Sin dato @endif</td>
+                                        <td>@if($fila->custodia['costo'] !== null) {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($fila->custodia['costo'], 2) }} / {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($info['costo_total'], 2) }} @else Sin dato @endif</td>
                                         <td>{{ $fila->custodia['entrega'] ?? 'Sin fecha' }}<br>{{ $fila->custodia['inicio'] ?? 'Inicio sin acreditar' }}</td>
                                         <td>{{ $fila->custodia['meses'] ? $fila->custodia['meses'].' meses' : 'Sin dato' }}</td>
                                         <td>{{ $rango($info['uso_min'], $info['uso_max']) }}</td>
                                         <td>{{ $rango($info['vida_min'], $info['vida_max']) }}</td>
                                         <td>@if($info['importe'] === null){{ \App\Models\BajaPersonalLinea::estadoReferencia($info) }}
-                                            @else Q {{ number_format($info['importe'], 2) }} @endif</td>
+                                            @else {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($info['importe'], 2) }} @endif</td>
                                     </tr>
                                 @endforeach
                             @endforeach

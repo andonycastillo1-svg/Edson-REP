@@ -24,6 +24,11 @@ class Bitacora
         }
 
         return match ($accion) {
+            'cambiar_vigencia' => 'Cambiar el estado de un registro',
+            'configuracion_inicial' => 'Guardar configuración inicial',
+            'publicar_formato_documento' => 'Publicar plantilla',
+            'restaurar_formato_documento' => 'Restaurar y publicar plantilla',
+            'logotipo_empresa' => 'Actualizar logotipo empresarial',
             'parametros' => 'Cambiar parámetros generales',
             'presentacion' => 'Cambiar presentación',
             'crear_campo' => 'Crear campo personalizado',
@@ -48,7 +53,7 @@ class Bitacora
 
     public static function referencia(?string $registro): string
     {
-        if ($registro === null || Str::isUuid($registro)) {
+        if ($registro === null) {
             return '—';
         }
         if (str_starts_with($registro, 'presentacion.')) {
@@ -72,11 +77,14 @@ class Bitacora
         $anterior = $antes ? (array) json_decode($antes, true) : [];
         $actual = $despues ? (array) json_decode($despues, true) : [];
         $etiquetas = [
+            ...IdentidadEmpresa::CAMPOS,
             'nombre' => 'Nombre', 'empresa' => 'Empresa', 'descripcion' => 'Descripción', 'etiqueta' => 'Etiqueta',
             'ayuda' => 'Ayuda', 'orden' => 'Posición', 'activo' => 'Activo', 'obligatorio' => 'Obligatorio',
             'formulario' => 'Formulario', 'tabla' => 'Visible en tabla', 'filtro' => 'Filtro',
             'exportacion' => 'Incluido en exportación', 'stock_minimo' => 'Nivel mínimo', 'vida_util' => 'Vida útil (meses)',
-            'inactividad' => 'Inactividad (minutos)', 'pagina' => 'Registros por página', 'direccion' => 'Sentido del orden',
+            'inactividad' => 'Inactividad (minutos)', 'pagina' => 'Registros por página',
+            'buscar' => 'Incluir en búsqueda', 'version' => 'Versión', 'restaurada_desde' => 'Versión restaurada',
+            'paso' => 'Paso del asistente', 'finalizado' => 'Asistente finalizado',
         ];
         $opciones = [
             'role_id' => 'Rol', 'bodega_id' => 'Bodega', 'bodega_principal' => 'Bodega principal', 'almacenista_id' => 'Almacenista',
@@ -102,7 +110,8 @@ class Bitacora
             } elseif (isset($opciones[$clave]) || (isset($etiquetas[$clave]) && (is_array($valorAnterior) || is_array($valorActual)))) {
                 $cambios[] = [$opciones[$clave] ?? $etiquetas[$clave], '—', 'Configuración actualizada'];
             } elseif (isset($etiquetas[$clave])) {
-                $cambios[] = [$etiquetas[$clave], self::valor($valorAnterior, $clave), self::valor($valorActual, $clave)];
+                $etiqueta = $clave === 'direccion' && $accion === 'presentacion' ? 'Sentido del orden' : $etiquetas[$clave];
+                $cambios[] = [$etiqueta, self::valor($valorAnterior, $clave), self::valor($valorActual, $clave)];
             }
         }
 
@@ -119,10 +128,10 @@ class Bitacora
         if ($valor === null || $valor === '') {
             return '—';
         }
-        if ($clave === 'direccion') {
+        if ($clave === 'direccion' && in_array($valor, ['asc', 'desc'], true)) {
             return $valor === 'asc' ? 'Ascendente' : 'Descendente';
         }
-        if (in_array($clave, ['activo', 'obligatorio', 'formulario', 'tabla', 'filtro', 'exportacion'], true)) {
+        if (in_array($clave, ['activo', 'obligatorio', 'formulario', 'tabla', 'filtro', 'buscar', 'exportacion', 'finalizado'], true)) {
             return $valor ? 'Sí' : 'No';
         }
 

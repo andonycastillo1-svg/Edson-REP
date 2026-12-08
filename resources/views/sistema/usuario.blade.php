@@ -23,7 +23,7 @@
                     <select name="role_id" id="rol-cuenta" aria-label="Rol" required class="mt-1 w-full">
                         <option value="">Seleccionar</option>
                         @foreach($roles as $opcion)
-                            <option value="{{ $opcion->id }}" data-ambito="{{ $opcion->ambito() }}" @selected((string) old('role_id', $usuario->role_id) === (string) $opcion->id)>{{ $opcion->nombre }} · {{ \App\Sistema\CatalogoPermisos::AMBITOS[$opcion->ambito()] }}</option>
+                            <option value="{{ $opcion->id }}" data-ambito="{{ $opcion->ambito() }}" @selected((string) old('role_id', $usuario->role_id) === (string) $opcion->id)>{{ $opcion->nombre }}@unless($opcion->activo) (inactivo)@endunless · {{ \App\Sistema\CatalogoPermisos::AMBITOS[$opcion->ambito()] }}</option>
                         @endforeach
                     </select>
                     <span class="mt-1 block text-xs font-normal">Al cambiar el rol se retiran las excepciones individuales de la cuenta.</span>
@@ -31,6 +31,9 @@
                 <label for="bodega-cuenta" class="text-sm font-semibold" data-para-ambito="2">Bodega asignada
                     <select name="bodega_id" id="bodega-cuenta" aria-label="Bodega asignada" class="mt-1 w-full">
                         <option value="">Seleccionar</option>
+                        @if($bodegaAsignada?->activo === false)
+                            <option value="{{ $bodegaAsignada->id }}" @selected(old('bodega_id', $usuario->bodega_id) == $bodegaAsignada->id)>{{ $bodegaAsignada->nombre }} (inactiva)</option>
+                        @endif
                         @foreach($bodegas as $bodega)<option value="{{ $bodega->id }}" @selected((string) old('bodega_id', $usuario->bodega_id) === (string) $bodega->id)>{{ $bodega->nombre }}</option>@endforeach
                     </select>
                     <span class="mt-1 block text-xs font-normal">Obligatoria para el ámbito Operador.</span>
@@ -38,7 +41,7 @@
                 <label for="almacenista-cuenta" class="text-sm font-semibold" data-para-ambito="3">Almacenista
                     <select name="almacenista_id" id="almacenista-cuenta" aria-label="Almacenista" class="mt-1 w-full">
                         <option value="">Seleccionar</option>
-                        @foreach($almacenistas as $operador)<option value="{{ $operador->id }}" @selected((string) old('almacenista_id', $almacenistaId) === (string) $operador->id)>{{ $operador->name }}</option>@endforeach
+                        @foreach($almacenistas as $operador)<option value="{{ $operador->id }}" @selected((string) old('almacenista_id', $almacenistaId) === (string) $operador->id)>{{ $operador->name }}@unless($operador->acceso_activo && $operador->role?->activo) (inactivo)@endunless</option>@endforeach
                     </select>
                     <span class="mt-1 block text-xs font-normal">Obligatorio para el ámbito Supervisor.</span>
                 </label>

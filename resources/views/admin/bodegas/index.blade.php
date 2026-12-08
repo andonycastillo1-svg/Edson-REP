@@ -23,6 +23,9 @@
         @if($esAdmin && $permisos->ruta($usuario, $traslados.'.index'))
             <x-ui.accion :href="route($traslados.'.index')" icono="traslado">Revisar traslados</x-ui.accion>
         @endif
+        @if($puedeEditar)
+            <x-ui.accion :href="route('sistema.vigencia', ['catalogo' => 'bodegas'])">Activar o inactivar</x-ui.accion>
+        @endif
         @if($esAdmin && $permisos->ruta($usuario, 'admin.bodegas.create'))
             <x-ui.accion :href="route('admin.bodegas.create')" variante="primaria">Nueva bodega</x-ui.accion>
         @endif
@@ -32,6 +35,13 @@
         <x-sistema.enlace-datos modulo="bodegas" />
     </div>
     <x-sistema.consulta-campos :tabla="$tablaCampos" />
+    <form method="GET" class="flex flex-wrap gap-2" aria-label="Filtrar bodegas">
+        @foreach(request()->except(['estado', 'xlsx']) as $filtro => $valor)
+            @if(is_scalar($valor))<input type="hidden" name="{{ $filtro }}" value="{{ $valor }}">@endif
+        @endforeach
+        <x-sistema.filtro-estado :estado="$estado" />
+        <button class="ui-btn-secondary">Filtrar estado</button>
+    </form>
     <p class="text-sm">{{ $bodegas->count() }} bodegas · {{ $bodegas->where('tipo', 'Principal')->count() }} principales · {{ $bodegas->where('tipo', 'Regional')->count() }} regionales</p>
 
     <div class="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
@@ -52,6 +62,7 @@
                 </div>
                 <div class="flex flex-wrap gap-2">
                     <x-ui.estado :variante="$bodega->tipo === 'Principal' ? 'informacion' : 'neutra'">{{ $bodega->tipo ?? 'Sin tipo' }}</x-ui.estado>
+                    @unless($bodega->activo)<span class="ui-badge ui-badge-warning">Inactiva</span>@endunless
                     @if($esPropia)<x-ui.estado>Bodega asignada</x-ui.estado>@endif
                     @if(!$esAdmin && !$esPropia && $puedeTrasladar)<x-ui.estado>Acceso operativo</x-ui.estado>@endif
                     @if($soloConsulta)<x-ui.estado>Solo consulta</x-ui.estado>@endif
@@ -66,7 +77,7 @@
                     @rutaDisponible($prefijo.'.bodegas.show')
                         <x-ui.accion :href="route($prefijo.'.bodegas.show', $bodega)" icono="caja">Inventario</x-ui.accion>
                     @endrutaDisponible
-                    @if($puedeTrasladar)
+                    @if($puedeTrasladar && $bodega->activo)
                         <x-ui.accion :href="route($traslados.'.create', ['origen' => $bodega->id])" icono="traslado">Trasladar</x-ui.accion>
                     @endif
                     @if($puedeEditar)

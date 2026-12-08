@@ -96,9 +96,7 @@ class RegionesCoordinacion
         if (!in_array($ambito, [2, 3], true)) {
             $ids = [];
         }
-        if (Region::whereKey($ids)->where('activa', false)->exists()) {
-            throw ValidationException::withMessages(['regiones' => 'Selecciona únicamente regiones activas.']);
-        }
+        app(VigenciaOperativa::class)->regiones($ids, 'regiones');
         $antes = $usuario->regionesOperativas()->orderBy('regiones.id')->pluck('regiones.id')->map(fn ($id) => (int) $id)->all();
         if ($ambito === $ambitoAnterior) {
             $ids = array_unique([...$ids, ...Region::whereKey($antes)->where('activa', false)->pluck('id')->map(fn ($id) => (int) $id)->all()]);

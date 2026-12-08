@@ -96,7 +96,7 @@ class CompraController extends Controller
         $this->inventario->autorizar(auth()->user(), 'compras.crear', [(int) $this->bodegaAccess->principal()?->id]);
         $proveedores = DB::table('proveedores')->orderBy('nombre')->get();
 
-        $productos = DB::table('productos')
+        $productos = DB::table('productos')->where('activo', true)
             ->orderBy('nombre')
             ->get();
 
@@ -222,6 +222,9 @@ class CompraController extends Controller
                     }
                 }
                 $alcance = $this->inventario->autorizar($request->user(), $permiso, [(int) $bodega->id], bloquear: true);
+                $vigencia = app(\App\Services\VigenciaOperativa::class);
+                $vigencia->bodegas([(int) $bodega->id]);
+                $vigencia->productos(collect($lineas)->whereNull('nuevo')->pluck('codigo')->all());
                 $proveedorId = $this->proveedor($data);
                 $compraId = DB::table('compras')->insertGetId([
                     'bodega_id' => $bodega->id,

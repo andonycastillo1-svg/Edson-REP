@@ -297,7 +297,7 @@ class ExcelAsignaciones
         $motivos = MotivoAsignacion::where('activo', true)->pluck('codigo')->all();
         $codigos = fn ($clave) => collect($filas)->pluck($clave)->map(fn ($valor) => (string) $valor)->unique()->values()->all();
         $colaboradores = Colaborador::whereKey($codigos('colaborador_codigo'))->get()->keyBy(fn ($fila) => mb_strtolower($fila->codigo));
-        $catalogo = Producto::whereKey($codigos('producto_codigo'))->get()->keyBy(fn ($fila) => mb_strtolower($fila->codigo));
+        $catalogo = Producto::activos()->whereKey($codigos('producto_codigo'))->get()->keyBy(fn ($fila) => mb_strtolower($fila->codigo));
         $pares = [];
         $fechas = [];
         $codigosFilas = [];

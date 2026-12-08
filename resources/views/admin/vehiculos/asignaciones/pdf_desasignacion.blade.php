@@ -6,7 +6,8 @@
 </head>
 <body>
 <header>
-    <p>Grupo NetSolutions</p>
+    @if($identidad['logo'])<img src="{{ $identidad['logo'] }}" alt="" style="max-width: 110px; max-height: 52px">@endif
+    <p>{{ $identidad['empresa'] }}</p>
     <h1>Hoja de desasignación de vehículo</h1>
 </header>
 <p>Fecha: {{ optional($asignacion->fecha_fin)?->format('d/m/Y H:i') }}</p>

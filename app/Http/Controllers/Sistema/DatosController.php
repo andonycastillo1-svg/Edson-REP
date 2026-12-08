@@ -65,6 +65,7 @@ class DatosController extends Controller
         $columnas = array_filter($this->presentacion->tabla($modulo, $config), fn ($columna) => $columna['visible']);
         $campos = $this->presentacion->personalizadas($modulo, $request->user(), 'tabla');
         $filtros = $this->presentacion->personalizadas($modulo, $request->user(), 'filtro');
+        $buscarPersonalizados = $this->presentacion->personalizadas($modulo, $request->user(), 'buscar')->isNotEmpty();
         [$orden, $direccion, $campoOrden] = $this->orden($request, $columnas, $campos, $config, $id);
         $consulta = $this->consulta($request, $modulo, $columnas);
         $this->aplicarOrden($consulta, $orden, $direccion, $campoOrden, $tabla, $id);
@@ -92,7 +93,7 @@ class DatosController extends Controller
         $modulos = $operativa ? [] : array_filter(Modulos::DEFINICIONES, fn ($m) => $this->modulos->consultar($request->user(), $m), ARRAY_FILTER_USE_KEY);
 
         return view('sistema.datos', compact('nombre', 'modulo', 'modulos', 'id', 'columnas', 'filtros', 'registros', 'valores',
-            'puedeExportar', 'distribucion', 'orden', 'direccion', 'operativa', 'opcionesNativas'));
+            'puedeExportar', 'distribucion', 'orden', 'direccion', 'operativa', 'opcionesNativas', 'buscarPersonalizados'));
     }
 
     public function ficha(Request $request, string $modulo, string $registro)
@@ -267,7 +268,11 @@ class DatosController extends Controller
             'nativo.*' => ['nullable', 'string', 'max:190'],
         ]);
         $buscables = array_keys(array_filter($columnas, fn ($columna) => $columna['buscar']));
-        $this->consultaCampos->buscar($q, $input['q'] ?? null, $buscables);
+        [, $tabla, $id] = Modulos::definicion($modulo);
+        $personalizados = filled($input['q'] ?? null)
+            ? $this->presentacion->personalizadas($modulo, $request->user(), 'buscar')->where('tipo', '!=', 'archivo')
+            : null;
+        $this->consultaCampos->buscar($q, $input['q'] ?? null, $buscables, $personalizados, $tabla.'.'.$id);
         foreach ($input['nativo'] ?? [] as $col => $valor) {
             if ($valor !== null) {
                 if (!($columnas[$col]['filtro'] ?? false)) {

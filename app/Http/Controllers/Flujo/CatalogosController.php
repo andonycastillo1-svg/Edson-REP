@@ -31,15 +31,23 @@ class CatalogosController extends Controller
 
             return app(ExportarExcel::class)->descargar('regiones', ['Región', 'Estado', 'Coordinador configurado'], $filas);
         }
-        $regiones = Region::orderBy('nombre')->get();
+        $estados = ['nullable', Rule::in(['activos', 'inactivos', 'todos'])];
+        $filtros = $request->validate(['estado_region' => $estados, 'estado_proceso' => $estados, 'estado_articulo' => $estados, 'estado_motivo' => $estados]);
+        $regiones = Region::when(($filtros['estado_region'] ?? 'activos') !== 'todos',
+            fn ($q) => $q->where('activa', ($filtros['estado_region'] ?? 'activos') === 'activos'))->orderBy('nombre')->get();
         $secciones = DB::table('inspeccion_secciones')->orderBy('orden')->get();
-        $articulos = DB::table('inspeccion_articulos')->orderBy('orden')->orderBy('id')->get()->groupBy('seccion');
-        $productos = Producto::orderBy('nombre')->get(['codigo', 'nombre']);
-        $motivos = MotivoAsignacion::orderBy('id')->get();
+        $articulos = DB::table('inspeccion_articulos')->leftJoin('productos', 'productos.codigo', '=', 'inspeccion_articulos.producto_codigo')
+            ->when(($filtros['estado_articulo'] ?? 'activos') !== 'todos',
+                fn ($q) => $q->where('inspeccion_articulos.activo', ($filtros['estado_articulo'] ?? 'activos') === 'activos'))
+            ->select('inspeccion_articulos.*', 'productos.activo as producto_activo')->orderBy('inspeccion_articulos.orden')->orderBy('inspeccion_articulos.id')->get()->groupBy('seccion');
+        $productos = Producto::activos()->orderBy('nombre')->get(['codigo', 'nombre']);
+        $motivos = MotivoAsignacion::when(($filtros['estado_motivo'] ?? 'activos') !== 'todos',
+            fn ($q) => $q->where('activo', ($filtros['estado_motivo'] ?? 'activos') === 'activos'))->orderBy('id')->get();
 
-        $procesos = ProcesoInspeccion::orderBy('nombre')->get();
+        $procesos = ProcesoInspeccion::when(($filtros['estado_proceso'] ?? 'activos') !== 'todos',
+            fn ($q) => $q->where('activo', ($filtros['estado_proceso'] ?? 'activos') === 'activos'))->orderBy('nombre')->get();
 
-        return view('flujo.catalogos', compact('regiones', 'secciones', 'articulos', 'productos', 'motivos', 'procesos'));
+        return view('flujo.catalogos', compact('regiones', 'secciones', 'articulos', 'productos', 'motivos', 'procesos', 'filtros'));
     }
 
     public function producto(Request $request, ValoresCampos $campos)
@@ -53,6 +61,7 @@ class CatalogosController extends Controller
             'vida_util_meses' => ['nullable', 'integer', 'between:1,1200'],
             'descripcion' => ['nullable', 'string', 'max:10000'],
         ]);
+        $datos['vida_util_meses'] ??= app(\App\Sistema\Ajustes::class)->general('vida_util');
         $valores = $campos->preparar($request, 'productos', true);
         try {
             DB::transaction(function () use ($datos, $campos, $valores) {
@@ -144,7 +153,14 @@ class CatalogosController extends Controller
         DB::transaction(function () use ($tabla, $id, $datos, $alCrear) {
             $consulta = DB::table($tabla)->where('id', $id);
             $antes = $id ? $consulta->lockForUpdate()->first() ?? abort(404) : null;
+            if ($tabla === 'inspeccion_articulos' && isset($datos['producto_codigo']) &&
+                (!$antes || $antes->producto_codigo !== $datos['producto_codigo'] || (!$antes->activo && $datos['activo']))) {
+                app(\App\Services\VigenciaOperativa::class)->productos([$datos['producto_codigo']]);
+            }
             if ($antes) {
+                if ($tabla === 'regiones' && $antes->activa && !$datos['activa']) {
+                    app(\App\Services\VigenciaOperativa::class)->inactivarRegion((new Region)->newFromBuilder((array) $antes));
+                }
                 $consulta->update($datos);
             } else {
                 $id = DB::table($tabla)->insertGetId($datos + $alCrear);

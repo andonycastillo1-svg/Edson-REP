@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\DelegacionOperativa;
 use App\Models\User;
 use App\Services\DelegacionesOperativas;
+use App\Services\VigenciaOperativa;
 use App\Sistema\Auditoria;
 use App\Sistema\Seguridad;
 use Illuminate\Http\Request;
@@ -22,9 +23,9 @@ class DelegacionController extends Controller
             'permisos' => ['required', 'array', 'list'],
             'permisos.*' => ['required', 'distinct', Rule::in([...DelegacionesOperativas::REGIONALES, ...DelegacionesOperativas::permisosBodega()])],
             'regiones' => ['nullable', 'array', 'list'],
-            'regiones.*' => ['required', 'integer', 'distinct', 'exists:regiones,id'],
+            'regiones.*' => ['required', 'integer', 'distinct', Rule::exists('regiones', 'id')->where('activa', true)],
             'bodegas' => ['nullable', 'array', 'list'],
-            'bodegas.*' => ['required', 'integer', 'distinct', 'exists:bodegas,id'],
+            'bodegas.*' => ['required', 'integer', 'distinct', Rule::exists('bodegas', 'id')->where('activo', true)],
             'vigente_desde' => ['required', 'date_format:Y-m-d\TH:i'],
             'vigente_hasta' => ['required', 'date_format:Y-m-d\TH:i', 'after:vigente_desde', 'after:now'],
             'motivo' => ['required', 'string', 'max:500'],
@@ -34,6 +35,8 @@ class DelegacionController extends Controller
         $this->seguridad->cambiar($request->user(), $datos['current_password'], function (User $actor) use ($usuario, $datos) {
             $titular = User::findOrFail($datos['titular_id']);
             $sustituto = User::findOrFail($usuario->id);
+            app(VigenciaOperativa::class)->bodegas($datos['bodegas'] ?? [], 'bodegas');
+            app(VigenciaOperativa::class)->regiones($datos['regiones'] ?? [], 'regiones');
             $this->delegaciones->validar($titular, $sustituto, $datos);
             $fila = DelegacionOperativa::create($datos + ['sustituto_id' => $sustituto->id, 'autorizada_por' => $actor->id]);
             $fila->regiones()->attach($datos['regiones'] ?? []);

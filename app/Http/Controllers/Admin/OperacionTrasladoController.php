@@ -81,10 +81,10 @@ class OperacionTrasladoController extends Controller
     {
         $usuario = $request->user();
         $alcances = $this->acceso->alcances($usuario, 'traslados.crear');
-        $origenes = Bodega::whereKey($this->acceso->bodegasPara($usuario, 'traslados.crear'))->orderBy('nombre')->get();
-        $bodegas = Bodega::query()->when(!$alcances->contains('historico', true), fn ($q) => $q->whereKey($origenes->modelKeys()))
+        $origenes = Bodega::activos()->whereKey($this->acceso->bodegasPara($usuario, 'traslados.crear'))->orderBy('nombre')->get();
+        $bodegas = Bodega::activos()->when(!$alcances->contains('historico', true), fn ($q) => $q->whereKey($origenes->modelKeys()))
             ->orderBy('nombre')->get();
-        $productos = Producto::orderBy('nombre')->get();
+        $productos = Producto::activos()->orderBy('nombre')->get();
         $origenId = $origenes->count() === 1 ? $origenes->sole()->id : $request->integer('origen');
 
         return view('admin.traslados.create', compact('bodegas', 'productos', 'origenId', 'origenes'));
@@ -169,6 +169,9 @@ class OperacionTrasladoController extends Controller
         try {
             $operacion = DB::transaction(function () use ($data, $agrupadas, $archivoExcelPath, $archivoExcelNombre, $campos, $valores, $user) {
                 $alcance = $this->acceso->solicitudTraslado($user, (int) $data['bodega_origen_id'], (int) $data['bodega_destino_id'], bloquear: true);
+                $vigencia = app(\App\Services\VigenciaOperativa::class);
+                $vigencia->bodegas([$data['bodega_origen_id'], $data['bodega_destino_id']], 'bodega_destino_id');
+                $vigencia->productos(array_keys($agrupadas), 'lineas');
                 SolicitudInventarioService::registrar('traslado', $data['solicitud_id'] ?? null);
                 $operacion = new Operacion([
                     'tipo'                 => Operacion::TIPO_TRASLADO,

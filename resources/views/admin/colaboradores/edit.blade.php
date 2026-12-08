@@ -73,7 +73,7 @@
           <select id="region-id" name="region_id" class="w-full rounded-xl border-slate-300">
             <option value="">Sin región asignada</option>
             @foreach($regiones as $region)
-              <option value="{{ $region->id }}" @selected((int) old('region_id', $colaborador->region_id) === $region->id)>{{ $region->nombre }}</option>
+              <option value="{{ $region->id }}" @selected((int) old('region_id', $colaborador->region_id) === $region->id)>{{ $region->nombre }}@unless($region->activa) (inactiva)@endunless</option>
             @endforeach
           </select>
         </div>

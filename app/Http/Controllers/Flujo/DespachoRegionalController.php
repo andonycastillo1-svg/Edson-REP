@@ -43,7 +43,7 @@ class DespachoRegionalController extends Controller
             $destinos = $this->cuentasActivas()->flatMap(fn ($cuenta) => $this->acceso->alcances($cuenta, 'despachos.recibir')
                 ->filter(fn ($alcance) => array_intersect($regiones->all(), $alcance->regiones))
                 ->flatMap(fn ($alcance) => $alcance->bodegas))->unique();
-            $bodegas = Bodega::whereKey($destinos->all())->orderBy('nombre')->get();
+            $bodegas = Bodega::activos()->whereKey($destinos->all())->orderBy('nombre')->get();
         }
 
         return view('flujo.despachos.index', compact('despachos', 'preparadas', 'bodegas'));
@@ -77,6 +77,7 @@ class DespachoRegionalController extends Controller
             }
             $region = (int) $regiones->sole();
             $alcance = $this->acceso->autorizar($usuario, 'despachos.crear', [$central], [$region], bloquear: true);
+            app(\App\Services\VigenciaOperativa::class)->bodegas([$central, $destino], 'bodega_destino_id');
             $receptores = $this->receptores($destino, $region);
             if ($receptores->isEmpty()) {
                 throw ValidationException::withMessages(['bodega_destino_id' => 'La bodega no tiene responsables con permiso para recibir despachos de esta región.']);

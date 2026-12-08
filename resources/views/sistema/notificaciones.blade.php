@@ -1,25 +1,45 @@
 <x-sistema.pagina titulo="Notificaciones" :volver="route('sistema.configuracion')" configuracion
                  descripcion="Elige un evento para definir si se envía un aviso y quién puede recibirlo.">
-    <x-sistema.panel>
-        <form method="GET" action="{{ route('sistema.notificaciones') }}" class="flex flex-wrap items-end gap-3" data-buscar-destinatarios>
-            <label for="evento-notificacion" class="block w-full max-w-md text-sm font-semibold">Evento
-                <select id="evento-notificacion" name="evento" class="mt-1 w-full" aria-label="Evento">
-                    @foreach(\App\Sistema\Ajustes::EVENTOS as $clave => $titulo)<option value="{{ $clave }}" @selected($evento === $clave)>{{ $titulo }}</option>@endforeach
-                </select>
-            </label>
-            <label for="buscar-destinatario" class="block w-full max-w-xs text-sm font-semibold">Buscar cuentas
-                <input id="buscar-destinatario" type="search" name="q" value="{{ $q }}" maxlength="100" class="mt-1 w-full" placeholder="Nombre de la cuenta">
-            </label>
-            <button type="submit" class="ui-btn-secondary">Abrir evento o buscar cuentas</button>
-        </form>
-    </x-sistema.panel>
+    @if($evento === null)
+        <x-sistema.panel>
+            <div class="ui-table-scroll" tabindex="0" role="region" aria-label="Eventos configurables">
+                <table class="ui-table">
+                    <thead><tr><th scope="col">Evento</th><th scope="col">Estado</th><th scope="col">Destinatarios</th><th scope="col">Acción</th></tr></thead>
+                    <tbody>
+                        @foreach(\App\Sistema\Ajustes::EVENTOS as $clave => $titulo)
+                            @php
+                                $ajuste = $configuracion[$clave] ?? [];
+                                $activo = $ajuste['activo'] ?? true;
+                                $roles = count($ajuste['roles'] ?? []);
+                                $cuentas = count($ajuste['usuarios'] ?? []);
+                            @endphp
+                            <tr>
+                                <th scope="row">{{ $titulo }}</th>
+                                <td><span @class(['ui-badge', 'ui-badge-success' => $activo, 'ui-badge-warning' => !$activo])>{{ $activo ? 'Activo' : 'Desactivado' }}</span></td>
+                                <td>{{ $roles || $cuentas ? $roles.' roles y '.$cuentas.' cuentas autorizadas' : 'Responsables de la operación' }}</td>
+                                <td><a href="{{ route('sistema.notificaciones', ['evento' => $clave]) }}" class="ui-btn-secondary">Configurar<span class="sr-only"> {{ $titulo }}</span></a></td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </x-sistema.panel>
+    @else
+    <div><a class="ui-btn-secondary" href="{{ route('sistema.notificaciones') }}">Ver todos los eventos</a></div>
     <x-sistema.panel :titulo="\App\Sistema\Ajustes::EVENTOS[$evento]">
         <div class="mb-4 flex flex-wrap items-center gap-2">
             <span @class(['ui-badge', 'ui-badge-success' => $envioActivo, 'ui-badge-warning' => !$envioActivo])>
                 {{ $envioActivo ? 'Envío activo' : 'Envío desactivado' }}
             </span>
-            <p class="text-xs">Estado guardado</p>
+
         </div>
+        <form method="GET" action="{{ route('sistema.notificaciones') }}" class="mb-3 flex flex-wrap items-end gap-2" data-buscar-destinatarios>
+            <input type="hidden" name="evento" value="{{ $evento }}">
+            <label class="block w-full max-w-xs text-sm font-semibold">Buscar cuentas
+                <input type="search" name="q" value="{{ $q }}" maxlength="100" class="ui-input mt-1" placeholder="Nombre de la cuenta">
+            </label>
+            <button type="submit" class="ui-btn-secondary">Buscar</button>
+        </form>
         <form method="POST" action="{{ route('sistema.notificaciones.guardar', $evento) }}" class="space-y-4" data-destinatarios>
             @csrf @method('PUT')
             <input type="hidden" name="evento_formulario" value="{{ $evento }}">
@@ -44,13 +64,13 @@
                         @forelse($usuarios as $usuario)
                             <label class="ui-check">
                                 <input type="checkbox" name="usuarios[]" value="{{ $usuario->id }}" @checked(in_array($usuario->id, $regla['usuarios'] ?? []))>
-                                <span>{{ $usuario->name }}@unless($usuario->acceso_activo) (inactiva)@endunless</span>
+                                <span>{{ $usuario->name }}@unless($usuario->acceso_activo && $usuario->role?->activo) (inactiva)@endunless</span>
                             </label>
                         @empty
-                            <p class="p-2 text-sm">No hay coincidencias. Prueba con otro nombre.</p>
+                            <p class="p-2 text-sm">{{ $q === '' ? 'Busca una cuenta para agregarla.' : 'No hay coincidencias.' }}</p>
                         @endforelse
                     </div>
-                    <p class="mt-1 text-xs">Se muestran hasta 50 coincidencias y las cuentas ya seleccionadas para este evento.</p>
+                    <p class="mt-1 text-xs">Se muestran hasta 20 coincidencias y las cuentas ya seleccionadas para este evento.</p>
                 </fieldset>
             </div>
             @if($evento === 'stock_bajo' && app(\App\Sistema\Permisos::class)->permite(auth()->user(), 'sistema.parametros'))
@@ -59,6 +79,7 @@
             <div><button type="submit" class="ui-btn-primary">Guardar regla</button></div>
         </form>
     </x-sistema.panel>
+    @endif
     <x-sistema.panel titulo="Avisos obligatorios">
         <p class="text-sm">Los avisos obligatorios de seguridad, supervisión y revisión de Recursos Humanos siguen activos. La bitácora registra los cambios aunque desactives un aviso operativo.</p>
     </x-sistema.panel>

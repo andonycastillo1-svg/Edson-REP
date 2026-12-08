@@ -121,6 +121,7 @@ class CatalogoPermisos
             'inventario_general' => 'Inventario general',
             'flujo' => 'Requerimientos y compras',
             'alertas' => 'Incidencias para revisión de RR. HH.',
+            'despachos' => 'Despachos regionales',
             'sistema' => 'Configuración del sistema',
             default => 'Otros permisos',
         };
@@ -190,6 +191,9 @@ class CatalogoPermisos
                 default => 'Cortes y consolidados',
             };
         }
+        if ($modulo === 'alertas') {
+            $grupo = 'Recursos Humanos';
+        }
         if (isset(self::INVENTARIO_OPERATIVO[$permiso])) {
             $titulo = self::INVENTARIO_OPERATIVO[$permiso];
             $descripcion = match ($modulo) {
@@ -199,13 +203,20 @@ class CatalogoPermisos
                 default => 'Requiere autorización para asignar inventario desde central y cubrir todas las regiones del archivo.',
             };
         }
-        $categoria = $modulo === 'sistema' ? 'Administración del sistema' : match ($accion) {
-            'consultar', 'expediente_consultar' => 'Consulta',
-            'archivos', 'evidencias', 'datos_archivos', 'exportar', 'expediente_exportar', 'datos_exportar', 'documentacion_regional' => 'Documentos y reportes',
-            default => 'Operaciones',
+        $categoria = match (true) {
+            $modulo === 'sistema' => 'Administración',
+            str_contains($accion, 'consultar'), in_array($accion, ['inspecciones', 'consolidados', 'seguimiento', 'indicadores'], true) => 'Consulta',
+            str_contains($accion, 'exportar') => 'Exportación',
+            in_array($accion, ['archivos', 'evidencias', 'datos_archivos', 'documentacion_regional', 'fotografias', 'constancias'], true) => 'Documentación',
+            in_array($accion, ['crear', 'capturar', 'registrar', 'entrada', 'importar', 'asignar', 'crear_consolidados'], true) => 'Creación',
+            in_array($accion, ['aprobar', 'rechazar', 'reabrir', 'cerrar_compras', 'verificar', 'confirmar_recepcion', 'revisar'], true) => 'Aprobación',
+            in_array($accion, ['modificar', 'ajustar', 'agregar_colaboradores', 'gestionar_entrega', 'programar', 'campos_editar'], true) => 'Modificación',
+            default => 'Administración',
         };
+        $sugerible = !in_array($modulo, ['sistema', 'usuarios'], true) && $categoria !== 'Administración'
+            && !isset(self::ACCIONES_RESTRINGIDAS[$permiso]) && !in_array($permiso, ['traslados.aprobar', 'alertas.modificar'], true);
 
-        return compact('grupo', 'categoria', 'titulo', 'descripcion');
+        return compact('grupo', 'categoria', 'titulo', 'descripcion', 'sugerible');
     }
 
     public static function rutas(int $ambito): array

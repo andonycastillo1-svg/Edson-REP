@@ -72,7 +72,7 @@
                             <td><strong>{{ $c->no_factura ?? "Pedido ".$c->no_pedido }}</strong></td>
                             <td>{{ $c->proveedor_nombre }}</td>
                             <td>{{ $c->proyecto ?: '—' }}</td>
-                            <td class="whitespace-nowrap text-right tabular-nums">Q {{ number_format($c->total_factura, 2) }}</td>
+                            <td class="whitespace-nowrap text-right tabular-nums">{{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($c->total_factura, 2) }}</td>
                             <x-sistema.celdas-campos :tabla="$tablaCampos" :registro="$c->id" />
                             <td class="whitespace-nowrap text-right">
                                 <x-ui.accion :href="route($routePrefix.'.compras.show', $c->id)" class="ui-btn-sm">Ver factura</x-ui.accion>

@@ -6,6 +6,9 @@
         <div><dt class="font-semibold">Supervisores relacionados</dt><dd>{{ $usuario->supervisoresAsignados->pluck('name')->join(', ') ?: 'Sin supervisores asignados' }}</dd></div>
         <div><dt class="font-semibold">Almacenista</dt><dd>{{ $usuario->almacenistasAsignados->pluck('name')->join(', ') ?: 'Sin almacenista asignado' }}</dd></div>
     </dl>
+    @if($referenciasInactivas->isNotEmpty())
+        <p class="mb-2 text-sm">Referencias históricas inactivas: {{ $referenciasInactivas->unique()->join(', ') }}.</p>
+    @endif
     <form method="POST" action="{{ route('sistema.usuario.relaciones', $usuario) }}" class="space-y-4" data-confirmar="¿Guardar las relaciones operativas?">
         @csrf @method('PUT')
         <input type="hidden" name="panel_cuenta" value="#relaciones">

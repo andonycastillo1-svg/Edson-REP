@@ -26,7 +26,7 @@
         $fila->custodia['codigo'], $fila->custodia['producto'], $fila->cantidad,
         $fila->verificacion['buen_estado'], $fila->verificacion['danado'], $fila->verificacion['sin_retorno'],
         collect($fila->incidencias)->map(fn ($info, $clave) =>
-            $condiciones[$clave].' · '.($info['importe'] === null ? \App\Models\BajaPersonalLinea::estadoReferencia($info) : 'Q '.number_format($info['importe'], 2)))->implode(' / ') ?: '—',
+            $condiciones[$clave].' · '.($info['importe'] === null ? \App\Models\BajaPersonalLinea::estadoReferencia($info) : \App\Sistema\IdentidadEmpresa::simbolo($plantilla['moneda'] ?? null).' '.number_format($info['importe'], 2)))->implode(' / ') ?: '—',
     ]),
     'firmantes' => [$registro->receptor->name, $registro->verificador->name],
     'pdfServidor' => true,

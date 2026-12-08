@@ -64,6 +64,7 @@ class DetalleConsolidado
         }
         if (filled($datos['producto_codigo'] ?? null)) {
             $codigo = Producto::findOrFail($datos['producto_codigo'])->codigo;
+            app(VigenciaOperativa::class)->productos([$codigo]);
             if ($necesidades->contains('producto_codigo', $codigo)) {
                 throw ValidationException::withMessages(['producto_codigo' => 'El producto ya está incluido. Edita su cantidad en la ficha del colaborador.']);
             }
