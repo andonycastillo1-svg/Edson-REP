@@ -125,7 +125,10 @@ class InventarioPermisosConfigurablesTest extends TestCase
         $this->alistar($this->coordinador, ['asignaciones.crear', 'asignaciones.consultar', 'asignaciones.devolver'], [$this->central->id], [$this->norte->id]);
         $ruta = route('operador.asignaciones.store');
         $this->actingAs($this->coordinador->fresh())->get(route('operador.asignaciones.create'))
-            ->assertOk()->assertSee('Persona NORTE-01')->assertDontSee('Persona SUR-01')->assertDontSee('Bodega ajena QA');
+            ->assertOk()->assertSee('Busca por código, nombre o apellidos')->assertDontSee('Persona NORTE-01')
+            ->assertDontSee('Persona SUR-01')->assertDontSee('Bodega ajena QA');
+        $this->getJson(route('operador.asignaciones.participantes', ['q' => 'Persona']))
+            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.codigo', 'NORTE-01');
         $this->getJson(route('operador.asignaciones.contexto', ['colaborador_codigo' => 'SUR-01']))->assertForbidden();
         $this->postJson($ruta, $this->entrega('SUR-01', $this->central))->assertForbidden();
         $this->postJson($ruta, $this->entrega('NORTE-01', $this->regional))->assertForbidden();

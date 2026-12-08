@@ -227,6 +227,7 @@ class CatalogoPermisos
         ];
         $asignaciones = [
             'index' => 'consultar', 'create' => 'crear', 'store' => 'crear', 'contexto' => 'crear', 'participantes' => 'crear',
+            'productos_disponibles' => 'crear',
             'pdf' => 'exportar', 'hoja_devolucion' => 'exportar', 'upload_pdf_firmado' => 'evidencias',
             'upload_pdf_devolucion_firmado' => 'evidencias', 'ver_pdf_firmado' => 'archivos',
             'entrega' => 'consultar', 'responsable_entrega' => 'gestionar_entrega', 'documento_entrega' => 'evidencias', 'confirmar_recepcion' => 'confirmar_recepcion',

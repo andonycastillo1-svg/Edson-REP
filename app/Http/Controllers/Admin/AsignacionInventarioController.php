@@ -13,6 +13,7 @@ use App\Models\AsignacionInventario;
 use App\Models\Inventario;
 use App\Models\Producto;
 use App\Models\Colaborador;
+use App\Models\Consolidado;
 use App\Models\EntregaInventario;
 use App\Models\IncidenciaInventario;
 use App\Models\User;
@@ -26,6 +27,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use App\Services\AccesoCustodia;
+use App\Services\BodegaAccessService;
 use App\Services\AsignacionVidaUtilService;
 use App\Services\RegistrarAsignaciones;
 use App\Services\RequerimientosAsignacion;
@@ -249,40 +251,117 @@ class AsignacionInventarioController extends Controller
                 'puedeImportar' => $this->inventario->tiene($request->user(), 'flujo.importar'),
             ]);
         }
-        $inventariosQuery = Inventario::with('producto', 'bodega')
-            ->whereIn('stock_tipo', ['nuevo', 'usado'])->where('cantidad', '>', 0)
-            ->whereHas('producto', fn ($p) => $p->activos());
-        $bodegasQuery = Bodega::activos();
-
         $usuario = $request->user();
-        $alcances = $this->inventario->alcances($usuario, 'asignaciones.crear');
-        $ids = Bodega::activos()->whereKey($this->inventario->bodegasPara($usuario, 'asignaciones.crear'))->pluck('id')->all();
-        $inventarios = $inventariosQuery->whereIn('bodega_id', $ids)->get();
-        $colaboradores = Colaborador::where('estado', 'Activo')
-            ->where(fn ($q) => $q->whereNull('region_id')->orWhereHas('region', fn ($r) => $r->where('activa', true)))
-            ->when(!$alcances->contains(fn ($alcance) => $alcance->regiones === null),
-                fn ($q) => $q->whereIn('region_id', $alcances->flatMap(fn ($alcance) => $alcance->regiones)->unique()->all()))
-            ->get();
-        $bodegas = $bodegasQuery->whereKey($ids)->get();
-        $motivos = MotivoAsignacion::where('activo', true)->orderBy('id')->get();
-        $consolidadosOrigen = $requerimientos->conPendientes($usuario)->with('corte:id,nombre', 'coordinador:id,name')->latest('id')->get(['id', 'nombre', 'corte_id', 'coordinador_id']);
+        $bodegas = Bodega::activos()->whereKey($this->inventario->bodegasPara($usuario, 'asignaciones.crear'))
+            ->orderBy('nombre')->get(['id', 'nombre']);
+        $motivos = MotivoAsignacion::where('activo', true)->orderBy('nombre')->get();
+        $consolidadosOrigen = $requerimientos->conPendientes($usuario)->with('corte:id,nombre', 'coordinador:id,name')
+            ->latest('id')->get(['id', 'nombre', 'corte_id', 'coordinador_id']);
 
-        return view('admin.asignaciones.create', compact(
-            'inventarios',
-            'colaboradores',
-            'bodegas', 'motivos', 'consolidadosOrigen'
-        ));
+        return view('admin.asignaciones.create', compact('bodegas', 'motivos', 'consolidadosOrigen'));
     }
 
-    public function participantes(Request $request, RequerimientosAsignacion $requerimientos)
+    public function participantes(Request $request, RequerimientosAsignacion $requerimientos, ConsultaCampos $busqueda)
     {
-        $datos = $request->validate(['consolidado_id' => ['required', 'integer']]);
-        $consolidado = $requerimientos->verificar($request->user(), $datos['consolidado_id']);
-        $personas = $requerimientos->pendientes($consolidado, usuario: $request->user())
-            ->map(fn ($necesidad) => $necesidad->participante->colaborador)->filter()
-            ->unique('codigo')->sortBy('nombre')->values()->map->only(['codigo', 'nombre']);
+        $datos = $request->validate([
+            'consolidado_id' => ['nullable', 'integer'],
+            'q' => ['nullable', 'string', 'max:100'],
+            'codigo' => ['nullable', 'string', 'max:255'],
+        ]);
+        $usuario = $request->user();
+        $alcances = $this->inventario->alcances($usuario, 'asignaciones.crear');
+        abort_if($alcances->isEmpty(), 403);
+        $bodegas = Bodega::activos()->pluck('id')->all();
+        $alcances = $alcances->filter(fn ($alcance) => $alcance->bodegas === null
+            ? $bodegas !== [] : (bool) array_intersect($alcance->bodegas, $bodegas));
+        $consulta = Colaborador::query()->with('region:id,nombre')->where('estado', 'Activo')
+            ->where(fn ($q) => $q->whereNull('region_id')->orWhereHas('region', fn ($r) => $r->where('activa', true)))
+            ->when(!$alcances->contains(fn ($alcance) => $alcance->regiones === null), fn ($q) => $q->whereIn('region_id',
+                $alcances->flatMap(fn ($alcance) => $alcance->regiones)->unique()->all()));
+        if (isset($datos['consolidado_id'])) {
+            $origen = $requerimientos->verificar($usuario, $datos['consolidado_id']);
+            $consulta->whereIn('codigo', $requerimientos->participantesPendientes($origen, $usuario)->select('colaborador_codigo'));
+        }
+        if (isset($datos['codigo'])) {
+            $consulta->whereKey($datos['codigo']);
+        } else {
+            $busqueda->buscar($consulta, $datos['q'] ?? null, ['nombre', 'codigo']);
+        }
+        $personas = $consulta->orderBy('nombre')->orderBy('codigo')->limit(15)->get(['codigo', 'nombre', 'puesto', 'region_id'])
+            ->map(fn (Colaborador $persona) => $persona->only(['codigo', 'nombre', 'puesto']) + ['region' => $persona->region?->nombre]);
 
         return response()->json($personas)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function productosDisponibles(Request $request, RequerimientosAsignacion $requerimientos, ConsultaCampos $busqueda)
+    {
+        $datos = $request->validate([
+            'colaborador_codigo' => ['required', 'string', 'max:255'],
+            'bodega_id' => ['required', 'integer'],
+            'consolidado_id' => ['nullable', 'integer'],
+            'q' => ['nullable', 'string', 'max:100'],
+            'codigo' => ['nullable', 'string', 'max:50'],
+        ]);
+        $usuario = $request->user();
+        $persona = $this->colaboradorAsignable($datos['colaborador_codigo']);
+        $bodega = (int) $datos['bodega_id'];
+        $origen = isset($datos['consolidado_id']) ? $requerimientos->verificar($usuario, $datos['consolidado_id']) : null;
+        $regiones = $this->regionesAsignacion($usuario, $persona, $origen);
+        $this->inventario->autorizar($usuario, 'asignaciones.crear', [$bodega], $regiones);
+        abort_unless(Bodega::activos()->whereKey($bodega)->exists(), 404);
+
+        $exacto = isset($datos['codigo']);
+        $saldo = Inventario::where('bodega_id', $bodega)->whereIn('stock_tipo', ['usado', 'nuevo']);
+        $consulta = Producto::activos()->whereIn('codigo', (clone $saldo)->when(!$exacto, fn ($q) => $q->where('cantidad', '>', 0))
+            ->select('producto_codigo'));
+        if ($origen) {
+            $consulta->whereIn('codigo', $requerimientos->pendientes($origen, $persona->codigo, $usuario)->pluck('producto_codigo')->all());
+        }
+        if ($exacto) {
+            $consulta->whereKey($datos['codigo']);
+        } else {
+            $busqueda->buscar($consulta, $datos['q'] ?? null, ['codigo', 'nombre', 'descripcion']);
+        }
+        $productos = $consulta->orderBy('nombre')->orderBy('codigo')->limit(15)->get(['codigo', 'nombre', 'descripcion']);
+        $saldos = $saldo->whereIn('producto_codigo', $productos->modelKeys())->get(['producto_codigo', 'stock_tipo', 'cantidad'])
+            ->groupBy('producto_codigo');
+        $resultados = $productos->map(function (Producto $producto) use ($saldos) {
+            $filas = $saldos->get($producto->codigo, collect());
+
+            return $producto->only(['codigo', 'nombre']) + [
+                'descripcion' => Str::limit($producto->descripcion ?? '', 180),
+                'nuevo' => (int) $filas->where('stock_tipo', 'nuevo')->sum('cantidad'),
+                'usado' => (int) $filas->where('stock_tipo', 'usado')->sum('cantidad'),
+            ];
+        });
+
+        if (!$exacto) {
+            $resultados = $resultados->filter(fn ($item) => $item['nuevo'] + $item['usado'] > 0)->values();
+        }
+
+        return response()->json($resultados)->header('Cache-Control', 'private, no-store');
+    }
+
+    private function colaboradorAsignable(string $codigo): Colaborador
+    {
+        return Colaborador::where('estado', 'Activo')
+            ->where(fn ($q) => $q->whereNull('region_id')->orWhereHas('region', fn ($r) => $r->where('activa', true)))
+            ->findOrFail($codigo);
+    }
+
+    private function regionesAsignacion(User $usuario, Colaborador $persona, ?Consolidado $origen): array
+    {
+        if (!$origen) {
+            return [$persona->region_id];
+        }
+        $participante = $origen->participantes()->where('colaborador_codigo', $persona->codigo)->first();
+        abort_unless($participante, 403);
+
+        $regiones = [$persona->region_id, $participante->region_id];
+        $central = app(BodegaAccessService::class)->principal();
+        $this->inventario->autorizar($usuario, 'asignaciones.vincular', [(int) $central?->id], $regiones);
+
+        return $regiones;
     }
 
     public function contexto(Request $request, RequerimientosAsignacion $requerimientos)
@@ -292,8 +371,10 @@ class AsignacionInventarioController extends Controller
             'consolidado_id' => ['nullable', 'integer'],
         ]);
         $usuario = $request->user();
-        $colaborador = Colaborador::findOrFail($datos['colaborador_codigo']);
-        $bodegas = Bodega::activos()->whereKey($this->inventario->bodegasPara($usuario, 'asignaciones.crear', [$colaborador->region_id]))->pluck('id')->all();
+        $colaborador = $this->colaboradorAsignable($datos['colaborador_codigo']);
+        $origen = isset($datos['consolidado_id']) ? $requerimientos->verificar($usuario, $datos['consolidado_id']) : null;
+        $regiones = $this->regionesAsignacion($usuario, $colaborador, $origen);
+        $bodegas = Bodega::activos()->whereKey($this->inventario->bodegasPara($usuario, 'asignaciones.crear', $regiones))->pluck('id')->all();
         abort_if($bodegas === [], 403);
         $consulta = AsignacionInventario::custodiaActiva()->where('colaborador_codigo', $datos['colaborador_codigo']);
         $this->inventario->limitarAsignaciones($consulta, $usuario, 'asignaciones.consultar', [$colaborador->region_id]);
@@ -305,8 +386,8 @@ class AsignacionInventarioController extends Controller
                 'cantidad_asignada' => $fila->cantidad_asignada, 'vida_restante' => $vida->restante($fila, now(), 1),
                 'puede_resolver' => $this->acceso->puedeResolver($usuario, $fila),
             ]);
-        $origen = isset($datos['consolidado_id']) ? $requerimientos->verificar($usuario, $datos['consolidado_id']) : null;
-        $pendientes = $origen ? $requerimientos->pendientes($origen, $datos['colaborador_codigo'], $usuario) : collect();
+        $pendientes = $origen ? $requerimientos->pendientes($origen, $datos['colaborador_codigo'], $usuario)
+            ->filter(fn ($fila) => $fila->producto?->activo) : collect();
         $porRecibir = $origen ? app(\App\Services\PlanCompras::class)->avance(collect([$origen]))->pluck('pendiente_recepcion', 'codigo') : collect();
         $stock = $pendientes->isEmpty() ? collect() : $requerimientos->cantidadesDisponibles(
             $bodegas, $pendientes->pluck('producto_codigo')->all());

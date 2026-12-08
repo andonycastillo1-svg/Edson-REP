@@ -1097,6 +1097,10 @@ class FlujoOperativoTest extends TestCase
         $this->actingAs($this->regional)->getJson($url)->assertForbidden();
         $this->actingAs($this->central)->getJson($url)->assertOk()->assertJsonCount(1, 'productos')->assertJsonPath('productos.0.codigo', 'P-001')
             ->assertJsonPath('productos.0.pendiente', 4)->assertJsonPath('productos.0.existencias.'.$this->bodega->id, 4);
+        $buscador = route('operador.asignaciones.productos_disponibles', [...$parametros, 'bodega_id' => $this->bodega->id]);
+        $this->getJson($buscador)->assertOk()->assertJsonCount(1)->assertJsonPath('0.codigo', 'P-001')->assertJsonPath('0.nuevo', 4);
+        $this->getJson(route('operador.asignaciones.participantes', ['consolidado_id' => $consolidado->id, 'q' => 'sur']))
+            ->assertOk()->assertExactJson([]);
         $carga = [...$parametros, 'solicitud_id' => (string) Str::uuid(),
             'items' => [['producto_codigo' => 'P-001', 'bodega_id' => $this->bodega->id, 'cantidad_asignada' => 2]]];
         $this->post(route('operador.asignaciones.store'), $carga)->assertRedirect()->assertSessionHasNoErrors();
@@ -1455,6 +1459,9 @@ class FlujoOperativoTest extends TestCase
         ]))->assertSessionHasNoErrors();
         $this->getJson(route('operador.asignaciones.contexto', ['colaborador_codigo' => 'COL-001', 'consolidado_id' => $consolidado->id]))
             ->assertOk()->assertJsonPath('productos.0.pendiente_proveedor', 1);
+        $this->getJson(route('operador.asignaciones.productos_disponibles', ['colaborador_codigo' => 'COL-001',
+            'consolidado_id' => $consolidado->id, 'bodega_id' => $this->bodega->id]))
+            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.nuevo', 1);
         $descarga = $this->get(route('flujo.importar.pendientes', ['consolidado_id' => $consolidado->id]))->assertOk();
         $libro = $this->libroDescargado($descarga->streamedContent());
         $this->assertEquals(1, $libro->getSheetByName('Asignaciones')->getCell('C2')->getValue());

@@ -1,4 +1,5 @@
 import './bootstrap';
+import { conectarNuevaAsignacion } from './nueva-asignacion';
 
 import Alpine from 'alpinejs';
 
@@ -550,6 +551,7 @@ function conectarFiltrosExcel(enlace) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-nueva-asignacion]').forEach(conectarNuevaAsignacion);
     document.querySelectorAll('[data-buscar-colaborador]').forEach(conectarBusquedaColaborador);
     document.querySelectorAll('[data-excel-campos]').forEach(conectarFiltrosExcel);
     document.querySelectorAll('select[data-searchable="true"]').forEach(enhanceSearchableSelect);
