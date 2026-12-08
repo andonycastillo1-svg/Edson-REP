@@ -159,7 +159,7 @@ class ColaboradorController extends Controller
 
     public function fichaTecnica(Request $request, Colaborador $colaborador)
     {
-        $ficha = $this->generarFichaColaborador($colaborador);
+        $ficha = $this->generarFichaColaborador($colaborador, incluirVehiculos: false);
         $filename = 'ficha_colaborador_'.$colaborador->codigo.'_'.now()->format('Y-m-d_Hi').'.xlsx';
 
         return Excel::download(
@@ -193,7 +193,7 @@ class ColaboradorController extends Controller
         }
 
         $fichas = $colaboradores
-            ->map(fn (Colaborador $colaborador) => $this->generarFichaColaborador($colaborador))
+            ->map(fn (Colaborador $colaborador) => $this->generarFichaColaborador($colaborador, incluirVehiculos: false))
             ->all();
         $filename = 'fichas_colaboradores_seleccionados_'.now()->format('Y-m-d_Hi').'.xlsx';
 
@@ -207,10 +207,11 @@ class ColaboradorController extends Controller
         );
     }
 
-    private function generarFichaColaborador(Colaborador $colaborador, ?string $seccion = null): array
+    private function generarFichaColaborador(Colaborador $colaborador, ?string $seccion = null, bool $incluirVehiculos = true): array
     {
         $usuario = auth()->user();
         $permisos = app(Permisos::class);
+        $mostrarVehiculos = $incluirVehiculos && config('modulos.vehiculos');
         $puedeRevisar = $permisos->ruta($usuario, 'rrhh.alertas.show');
         $puedeConsultarInventario = $permisos->ruta($usuario, 'admin.asignaciones.index');
         $puedeHistorial = $puedeConsultarInventario || $puedeRevisar;
@@ -307,7 +308,7 @@ class ColaboradorController extends Controller
             ];
         })->values();
 
-        $vehiculoAsignado = config('modulos.vehiculos') && in_array($seccion, [null, 'resumen', 'vehiculo'], true)
+        $vehiculoAsignado = $mostrarVehiculos && in_array($seccion, [null, 'resumen', 'vehiculo'], true)
             ? $this->obtenerVehiculoAsignado($colaborador) : null;
         $productosVehiculo = collect();
         $totalProductosVehiculo = 0;
@@ -326,7 +327,7 @@ class ColaboradorController extends Controller
             ->when(!$puedeVerAlertas, fn ($q) => $q->whereRaw('1 = 0'))
             ->when($usuario->regionesOperativas()->exists(), fn ($q) => $q->whereHas('colaborador', fn ($persona) =>
                 $persona->whereIn('region_id', $usuario->regionesOperativas()->where('regiones.activa', true)->select('regiones.id'))))
-            ->when(!config('modulos.vehiculos'), fn ($q) => $q->whereNull('vehiculo_producto_asignacion_id')->whereNull('vehiculo_vin'));
+            ->when(!$mostrarVehiculos, fn ($q) => $q->whereNull('vehiculo_producto_asignacion_id')->whereNull('vehiculo_vin'));
         $otras = IncidenciaInventario::whereDoesntHave('alerta')
             ->when(!$puedeVerOtras, fn ($q) => $q->whereRaw('1 = 0'))
             ->whereHas('asignacion', fn ($q) => $q->where('colaborador_codigo', $colaborador->codigo));
