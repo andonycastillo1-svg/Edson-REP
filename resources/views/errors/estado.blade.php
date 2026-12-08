@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $titulo }} · Grupo NetSolutions</title>
+    <title>{{ $titulo }} · {{ app(\App\Sistema\IdentidadEmpresa::class)->valor('empresa') }}</title>
     @if(is_file(public_path('build/manifest.json')) || is_file(public_path('hot')))
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     @endif

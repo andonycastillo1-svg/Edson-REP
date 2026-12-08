@@ -82,7 +82,7 @@
                         <option value="{{ $rol->id }}"
                                 data-role-type="{{ $tipoRol }}" data-ambito="{{ $rol->ambito() }}"
                                 {{ $rolSeleccionadoId === (int) $rol->id ? 'selected' : '' }}>
-                            {{ $rol->nombre }}
+                            {{ $rol->nombre }}@unless($rol->activo) (inactivo)@endunless
                         </option>
                     @endforeach
                 </select>
@@ -101,7 +101,7 @@
                     @foreach($bodegas as $b)
                         <option value="{{ $b->id }}"
                             {{ (int) old('bodega_id', $usuario->bodega_id) === (int) $b->id ? 'selected' : '' }}>
-                            {{ $b->nombre }}
+                            {{ $b->nombre }}@unless($b->activo) (inactiva)@endunless
                         </option>
                     @endforeach
                 </select>
@@ -117,7 +117,7 @@
                     <select id="coordinador_id" name="coordinador_id" class="mt-1 w-full rounded-xl border-slate-300">
                         <option value="">Selecciona el coordinador</option>
                         @foreach($coordinadores as $coordinador)
-                            <option value="{{ $coordinador->id }}" @selected((int) old('coordinador_id', $usuario->coordinador_id) === $coordinador->id)>{{ $coordinador->name }}</option>
+                            <option value="{{ $coordinador->id }}" @selected((int) old('coordinador_id', $usuario->coordinador_id) === $coordinador->id)>{{ $coordinador->name }}@unless($coordinador->acceso_activo && $coordinador->role?->activo) (inactivo)@endunless</option>
                         @endforeach
                     </select>
                 </div>
@@ -135,7 +135,7 @@
                     @foreach($almacenistas as $almacenista)
                         <option value="{{ $almacenista->id }}"
                             {{ (int) $almacenistaSeleccionadoId === (int) $almacenista->id ? 'selected' : '' }}>
-                            {{ $almacenista->name }} ({{ $almacenista->email }})
+                            {{ $almacenista->name }} ({{ $almacenista->email }})@unless($almacenista->acceso_activo && $almacenista->role?->activo) (inactivo)@endunless
                         </option>
                     @endforeach
                 </select>

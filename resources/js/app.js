@@ -98,6 +98,11 @@ function configurarCampo(form) {
     function reflejarTipo() {
         const esLista = ['lista', 'multiple'].includes(tipo.value);
         const esBooleano = ['casilla', 'booleano'].includes(tipo.value);
+        const busqueda = form.querySelector('#campo-buscar');
+        if (busqueda) {
+            busqueda.closest('label').hidden = tipo.value === 'archivo';
+            if (tipo.value === 'archivo') busqueda.checked = false;
+        }
         for (const [selector, activo] of [
             ['[data-default-texto]', !esLista && !esBooleano && tipo.value !== 'archivo'],
             ['[data-default-booleano]', esBooleano],
@@ -179,6 +184,19 @@ function configurarBuscadorPermisos(panel) {
     const filtro = panel.querySelector('[data-filtro-permisos]');
     if (!filtro) return;
     const estado = panel.querySelector('[data-filtro-estado]');
+    const modulo = panel.querySelector('[data-filtro-modulo]');
+    const perfiles = panel.querySelector('[data-perfiles-permiso]');
+    const perfil = panel.querySelector('[data-perfil-permiso]');
+    const aplicar = panel.querySelector('[data-aplicar-perfil]');
+    const cambios = panel.querySelector('[data-cambios-permisos]');
+    const lista = panel.querySelector('[data-lista-cambios]');
+    const etiquetas = {heredar: 'Heredar', permitir: 'Permitir', denegar: 'Denegar'};
+    const sugerencias = {
+        lectura: ['Consulta'],
+        operacion: ['Consulta', 'Creación', 'Modificación', 'Documentación'],
+        administracion: ['Consulta', 'Creación', 'Modificación', 'Documentación', 'Aprobación', 'Exportación'],
+    };
+    perfiles.hidden = false;
     const expandir = panel.querySelector('[data-expandir-permisos]');
     const resumen = panel.querySelector('[data-permisos-resumen]');
     const grupos = [...panel.querySelectorAll('[data-grupo-permisos]')];
@@ -193,13 +211,22 @@ function configurarBuscadorPermisos(panel) {
     }
 
     function actualizarResumen() {
-        let pendientes = 0;
+        const modificaciones = [];
         for (const regla of reglas) {
-            const cambio = regla.querySelector('input:checked')?.value !== regla.dataset.reglaGuardada;
+            const valor = regla.querySelector('input:checked')?.value;
+            const cambio = valor !== regla.dataset.reglaGuardada;
             regla.querySelector('[data-regla-modificada]').hidden = !cambio;
-            if (cambio) pendientes += 1;
+            if (cambio) {
+                const fila = document.createElement('li');
+                fila.textContent = `${regla.dataset.reglaGrupo} · ${regla.dataset.reglaTitulo} · ${etiquetas[regla.dataset.reglaGuardada]} → ${etiquetas[valor]}`;
+                modificaciones.push(fila);
+            }
         }
-        const visibles = reglas.filter(regla => !regla.hidden).length;
+        const pendientes = modificaciones.length;
+        cambios.hidden = pendientes === 0;
+        lista.replaceChildren(...modificaciones);
+        aplicar.disabled = modulo.value === '' || !sugerencias[perfil.value];
+        const visibles = reglas.filter(regla => !regla.hidden && !regla.closest('[data-grupo-permisos]').hidden).length;
         resumen.textContent = `${visibles} de ${reglas.length} permisos · ${pendientes === 1 ? '1 cambio sin guardar' : pendientes + ' cambios sin guardar'}`;
     }
 
@@ -212,11 +239,12 @@ function configurarBuscadorPermisos(panel) {
                 || Boolean(estado.value && estado.value !== regla.dataset.efectivo);
         }
         grupos.forEach((grupo, indice) => {
+            const otroModulo = modulo.value !== '' && modulo.value !== grupo.dataset.grupoPermisos;
             for (const categoria of grupo.querySelectorAll('[data-categoria-permisos]')) {
                 categoria.hidden = !categoria.querySelector('[data-regla-permiso]:not([hidden])');
             }
-            grupo.hidden = !grupo.querySelector('[data-categoria-permisos]:not([hidden])');
-            if (filtrando && !grupo.hidden) grupo.open = true;
+            grupo.hidden = otroModulo || !grupo.querySelector('[data-categoria-permisos]:not([hidden])');
+            if ((filtrando || modulo.value !== '') && !grupo.hidden) grupo.open = true;
             if (!filtrando && abiertos) grupo.open = abiertos[indice];
         });
         panel.querySelector('[data-sin-permisos]').hidden = grupos.some(grupo => !grupo.hidden);
@@ -233,9 +261,26 @@ function configurarBuscadorPermisos(panel) {
     });
     filtro.addEventListener('input', aplicarFiltros);
     estado.addEventListener('change', aplicarFiltros);
+    modulo.addEventListener('change', () => { perfil.value = ''; aplicarFiltros(); });
+    perfil.addEventListener('change', actualizarResumen);
+    aplicar.addEventListener('click', () => {
+        const categorias = sugerencias[perfil.value];
+        const grupo = grupos.find(seccion => seccion.dataset.grupoPermisos === modulo.value);
+        if (!grupo || !categorias) return;
+        for (const regla of grupo.querySelectorAll('[data-regla-sugerible]')) {
+            const valor = categorias.includes(regla.dataset.reglaCategoria) ? 'permitir' : 'denegar';
+            regla.querySelector(`input[value="${valor}"]`).checked = true;
+        }
+        actualizarResumen();
+        cambios.open = !cambios.hidden;
+        cambios.querySelector('summary').focus();
+    });
+    panel.closest('form')?.addEventListener('submit', event => {
+        if (!cambios.hidden && !window.confirm('¿Guardar los cambios de permisos que aparecen en el resumen?')) event.preventDefault();
+    });
     panel.addEventListener('toggle', actualizarBoton, true);
     panel.addEventListener('change', event => {
-        if (event.target.type === 'radio') actualizarResumen();
+        if (event.target.type === 'radio') { perfil.value = ''; actualizarResumen(); }
     });
     aplicarFiltros();
 }
@@ -297,7 +342,7 @@ function conectarDatosCuenta(form) {
 }
 
 function conectarOrden(lista) {
-    const aviso = lista.querySelector('[data-orden-aviso]');
+    const aviso = document.getElementById(lista.dataset.ordenAvisoId) ?? lista.querySelector('[data-orden-aviso]');
     const obtenerFilas = () => [...lista.querySelectorAll('[data-fila-orden]')];
     function actualizarBotones() {
         const filas = obtenerFilas();
@@ -308,7 +353,7 @@ function conectarOrden(lista) {
     }
     for (const boton of lista.querySelectorAll('[data-mover]')) boton.hidden = false;
     const filas = obtenerFilas().sort((a, b) => a.querySelector('[data-posicion]').valueAsNumber - b.querySelector('[data-posicion]').valueAsNumber);
-    for (const fila of filas) lista.insertBefore(fila, aviso);
+    for (const fila of filas) lista.append(fila);
     actualizarBotones();
     lista.addEventListener('click', event => {
         const boton = event.target.closest('[data-mover]');
@@ -323,7 +368,7 @@ function conectarOrden(lista) {
         obtenerFilas().forEach((elemento, indice) => elemento.querySelector('[data-posicion]').value = indice);
         actualizarBotones();
         (boton.disabled ? fila.querySelector('[data-posicion]') : boton).focus();
-        aviso.textContent = `${fila.querySelector('legend').textContent.trim()}, posición ${hacia + 1}.`;
+        aviso.textContent = `${fila.querySelector('[data-etiqueta-orden], legend').textContent.trim()}, posición ${hacia + 1}.`;
     });
 }
 

@@ -237,6 +237,9 @@
                     <p class="empresa"><strong>{{ $formato['empresa'] }}</strong>@if($formato['departamento']) · {{ $formato['departamento'] }}@endif</p>
                     @if($formato['encabezado'])<p class="meta">{{ $formato['encabezado'] }}</p>@endif
                     <h1 id="titulo-documento">{{ $formato['titulo'] }}</h1>
+                    @if(!empty($formato['identidad']))
+                        <p class="meta">{{ implode(' · ', array_filter($formato['identidad'])) }}</p>
+                    @endif
                     <p class="meta referencia">{{ $referencia }}</p>
                 </td>
             </tr>

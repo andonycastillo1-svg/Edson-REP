@@ -22,7 +22,7 @@
     <dl class="grid gap-3 sm:grid-cols-3">
         <div class="ui-card p-4"><dt class="text-sm text-muted">Productos</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{ number_format($productosTotal ?? 0) }}</dd></div>
         <div class="ui-card p-4"><dt class="text-sm text-muted">Unidades en la condición elegida</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{ number_format($stockTotal ?? 0) }}</dd></div>
-        <div class="ui-card p-4"><dt class="text-sm text-muted">Valor al último costo de compra</dt><dd class="mt-1 text-xl font-semibold tabular-nums">Q {{ number_format((float) ($costoTotalInventario ?? 0), 2) }}</dd></div>
+        <div class="ui-card p-4"><dt class="text-sm text-muted">Valor al último costo de compra</dt><dd class="mt-1 text-xl font-semibold tabular-nums">{{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format((float) ($costoTotalInventario ?? 0), 2) }}</dd></div>
     </dl>
 
     <form method="GET" class="ui-filtros sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-end">
@@ -107,13 +107,13 @@
 
                         <td class="text-right">
                             <span class="whitespace-nowrap tabular-nums">
-                                Q {{ number_format((float)($inv->costo_unitario ?? 0), 2) }}
+                                {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format((float)($inv->costo_unitario ?? 0), 2) }}
                             </span>
                         </td>
 
                         <td class="text-right">
                             <span class="whitespace-nowrap tabular-nums">
-                                Q {{ number_format((float)($inv->costo_total ?? 0), 2) }}
+                                {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format((float)($inv->costo_total ?? 0), 2) }}
                             </span>
                         </td>
                         <x-sistema.celdas-campos :tabla="$tablaCampos" :registro="$inv->producto_codigo" />

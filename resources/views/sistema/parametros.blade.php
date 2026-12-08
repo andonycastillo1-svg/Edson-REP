@@ -1,27 +1,8 @@
-<x-sistema.pagina titulo="Parámetros generales" :volver="route('sistema.configuracion')" configuracion
-                 descripcion="Ajusta la identidad del sistema, los valores iniciales de inventario y la duración de las sesiones.">
-    <form method="POST" enctype="multipart/form-data" action="{{ route('sistema.parametros.guardar') }}" class="space-y-4">
+<x-sistema.pagina titulo="Inventario y operaciones" :volver="route('sistema.configuracion')" configuracion
+                 descripcion="Configura los valores iniciales y plazos de las operaciones, y la duración de las sesiones.">
+    <form method="POST" action="{{ route('sistema.parametros.guardar') }}" class="space-y-4">
         @csrf @method('PUT')
-        <x-sistema.panel titulo="Identidad de la empresa">
-            <div class="sistema-formulario">
-                <label class="text-sm font-semibold">Nombre del sistema
-                    <input name="nombre" value="{{ old('nombre', $general['nombre'] ?? '') }}" maxlength="100" class="mt-1 w-full">
-                    <span class="mt-1 block text-xs font-normal">Se usa en el título de las páginas.</span>
-                </label>
-                <label class="text-sm font-semibold">Nombre de la empresa
-                    <input name="empresa" value="{{ old('empresa', $general['empresa'] ?? '') }}" maxlength="100" class="mt-1 w-full">
-                    <span class="mt-1 block text-xs font-normal">Identifica a la empresa en el inicio de sesión.</span>
-                </label>
-                <label class="text-sm font-semibold">Logotipo
-                    <input name="logo" type="file" accept="image/png,image/jpeg,image/webp" class="mt-1 block w-full">
-                    <span class="mt-1 block text-xs font-normal">Usa PNG, JPG o WebP de hasta 2 MB. Si la carga falla, vuelve a seleccionar el archivo.</span>
-                </label>
-                @if(isset($general['logo']))
-                    <x-sistema.casilla name="quitar_logo" id="quitar-logo" :marcada="old('quitar_logo', false)">Restaurar logotipo original</x-sistema.casilla>
-                @endif
-            </div>
-        </x-sistema.panel>
-        <x-sistema.panel titulo="Inventario y compras">
+        <x-sistema.panel titulo="Inventario">
             <div class="sistema-formulario">
                 <label class="text-sm font-semibold">Nivel mínimo por producto y bodega
                     <input type="number" name="stock_minimo" min="1" max="1000000" value="{{ old('stock_minimo', $general['stock_minimo'] ?? '') }}" class="mt-1 w-full">
@@ -32,7 +13,7 @@
                     <span class="mt-1 block text-xs font-normal">Se usa al crear un producto sin indicar una vida útil.</span>
                 </label>
                 <label class="text-sm font-semibold sm:col-span-2">Categorías sugeridas para compras
-                    <textarea name="categorias" rows="4" maxlength="2000" class="mt-1 w-full">{{ old('categorias', implode("\n", $general['categorias'] ?? [])) }}</textarea>
+                    <textarea name="categorias" rows="2" maxlength="2000" class="mt-1 w-full">{{ old('categorias', implode("\n", $general['categorias'] ?? [])) }}</textarea>
                     <span class="mt-1 block text-xs font-normal">Escribe una categoría por línea, hasta 50 caracteres por categoría.</span>
                 </label>
             </div>

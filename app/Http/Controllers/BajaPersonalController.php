@@ -50,7 +50,7 @@ class BajaPersonalController extends Controller
     {
         abort_unless($this->acceso->permiteRecepcion($request->user(), $colaborador), 403);
         $colaborador->load('region');
-        $bodegas = Bodega::whereKey($this->acceso->bodegasRecepcion($request->user()))->orderBy('nombre')->get();
+        $bodegas = Bodega::activos()->whereKey($this->acceso->bodegasRecepcion($request->user()))->orderBy('nombre')->get();
         $articulos = $this->devoluciones->custodia($colaborador);
 
         return view('bajas.create', compact('colaborador', 'bodegas', 'articulos'));

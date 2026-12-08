@@ -250,14 +250,16 @@ class AsignacionInventarioController extends Controller
             ]);
         }
         $inventariosQuery = Inventario::with('producto', 'bodega')
-            ->whereIn('stock_tipo', ['nuevo', 'usado'])->where('cantidad', '>', 0);
-        $bodegasQuery = Bodega::query();
+            ->whereIn('stock_tipo', ['nuevo', 'usado'])->where('cantidad', '>', 0)
+            ->whereHas('producto', fn ($p) => $p->activos());
+        $bodegasQuery = Bodega::activos();
 
         $usuario = $request->user();
         $alcances = $this->inventario->alcances($usuario, 'asignaciones.crear');
-        $ids = $this->inventario->bodegasPara($usuario, 'asignaciones.crear');
+        $ids = Bodega::activos()->whereKey($this->inventario->bodegasPara($usuario, 'asignaciones.crear'))->pluck('id')->all();
         $inventarios = $inventariosQuery->whereIn('bodega_id', $ids)->get();
         $colaboradores = Colaborador::where('estado', 'Activo')
+            ->where(fn ($q) => $q->whereNull('region_id')->orWhereHas('region', fn ($r) => $r->where('activa', true)))
             ->when(!$alcances->contains(fn ($alcance) => $alcance->regiones === null),
                 fn ($q) => $q->whereIn('region_id', $alcances->flatMap(fn ($alcance) => $alcance->regiones)->unique()->all()))
             ->get();
@@ -291,7 +293,7 @@ class AsignacionInventarioController extends Controller
         ]);
         $usuario = $request->user();
         $colaborador = Colaborador::findOrFail($datos['colaborador_codigo']);
-        $bodegas = $this->inventario->bodegasPara($usuario, 'asignaciones.crear', [$colaborador->region_id]);
+        $bodegas = Bodega::activos()->whereKey($this->inventario->bodegasPara($usuario, 'asignaciones.crear', [$colaborador->region_id]))->pluck('id')->all();
         abort_if($bodegas === [], 403);
         $consulta = AsignacionInventario::custodiaActiva()->where('colaborador_codigo', $datos['colaborador_codigo']);
         $this->inventario->limitarAsignaciones($consulta, $usuario, 'asignaciones.consultar', [$colaborador->region_id]);

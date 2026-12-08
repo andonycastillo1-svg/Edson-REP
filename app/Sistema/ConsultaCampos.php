@@ -5,6 +5,8 @@ namespace App\Sistema;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class ConsultaCampos
@@ -68,21 +70,45 @@ class ConsultaCampos
         $consulta->orderBy($valores, $direccion);
     }
 
-    public function buscar(Builder|EloquentBuilder $consulta, ?string $texto, array $columnas): void
+    public function buscar(Builder|EloquentBuilder $consulta, ?string $texto, array $columnas, ?Collection $personalizados = null, ?string $identificador = null): void
     {
-        if ($columnas === [] || blank($texto)) {
+        if (($columnas === [] && !$personalizados?->count()) || blank($texto)) {
             return;
         }
 
         $palabras = preg_split('/[\s\p{Z}]+/u', $texto, flags: PREG_SPLIT_NO_EMPTY) ?: [];
         $mysql = in_array($consulta->getConnection()->getDriverName(), ['mysql', 'mariadb'], true);
         $columnas = array_map($consulta->getGrammar()->wrap(...), $columnas);
+        $llave = $identificador !== null ? $consulta->getGrammar()->wrap($identificador) : null;
         foreach ($palabras as $palabra) {
+            $normalizada = Str::lower(Str::ascii($palabra));
             $patron = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $palabra).'%';
-            $consulta->where(function ($grupo) use ($columnas, $patron, $mysql) {
+            $consulta->where(function ($grupo) use ($columnas, $patron, $mysql, $personalizados, $llave, $normalizada) {
                 foreach ($columnas as $columna) {
                     $expresion = $mysql ? "CONVERT({$columna} USING utf8mb4) COLLATE utf8mb4_unicode_ci" : $columna;
                     $grupo->orWhereRaw("{$expresion} LIKE ? ESCAPE '!'", [$patron]);
+                }
+                foreach ($personalizados ?? [] as $campo) {
+                    $esLista = in_array($campo->tipo, ['lista', 'multiple'], true);
+                    $ids = $esLista ? $campo->opciones->filter(fn ($opcion) =>
+                        str_contains(Str::lower(Str::ascii($opcion->etiqueta)), $normalizada))->modelKeys() : [];
+                    $grupo->orWhereExists(function (Builder $sub) use ($campo, $llave, $mysql, $patron, $esLista, $ids) {
+                        $tipo = $mysql ? 'CHAR' : 'TEXT';
+                        $sub->selectRaw('1')->from('sistema_campo_valores AS v')->where('v.campo_id', $campo->id)
+                            ->whereRaw("v.registro = CAST({$llave} AS {$tipo})");
+                        if ($campo->tipo === 'multiple' && $ids !== []) {
+                            $sub->where(function ($valores) use ($ids) {
+                                foreach ($ids as $id) {
+                                    $valores->orWhereJsonContains('v.valor', (int) $id);
+                                }
+                            });
+                        } elseif ($esLista) {
+                            $sub->whereIn('v.busqueda', array_map('strval', $ids));
+                        } else {
+                            $valor = $mysql ? 'CONVERT(v.busqueda USING utf8mb4) COLLATE utf8mb4_unicode_ci' : 'v.busqueda';
+                            $sub->whereRaw("{$valor} LIKE ? ESCAPE '!'", [$patron]);
+                        }
+                    });
                 }
             });
         }

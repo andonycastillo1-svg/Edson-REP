@@ -1,9 +1,30 @@
 <x-sistema.pagina titulo="Plantillas de documentos" configuracion>
-    <div class="sistema-pestanas" aria-label="Tipo de documento">
-        @foreach(\App\Services\FormatosDocumento::TIPOS as $clave => $titulo)
-            <a href="{{ route('sistema.documentos', ['tipo' => $clave]) }}" @if($tipo === $clave) aria-current="page" @endif>{{ ['asignacion' => 'Asignación', 'traslado' => 'Traslado', 'devolucion' => 'Devolución'][$clave] }}</a>
-        @endforeach
-    </div>
+    @if($tipo === null)
+        <x-sistema.panel>
+            <div class="ui-table-scroll" tabindex="0" role="region" aria-label="Plantillas disponibles">
+                <table class="ui-table">
+                    <thead><tr><th scope="col">Documento</th><th scope="col">Plantilla</th><th scope="col">Versión activa</th><th scope="col">Actualización</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
+                    <tbody>
+                        @foreach($tipos as $clave => $version)
+                            @php($formatoFila = app(\App\Services\FormatosDocumento::class)->fusionar($clave, $version->configuracion))
+                            <tr>
+                                <th scope="row">{{ ['asignacion' => 'Asignación', 'traslado' => 'Traslado', 'devolucion' => 'Devolución'][$clave] }}</th>
+                                <td>{{ $formatoFila['titulo'] }}</td>
+                                <td>{{ $version->id ? '#'.$version->id : 'Inicial' }}</td>
+                                <td>{{ isset($version->created_at) ? app(\App\Sistema\IdentidadEmpresa::class)->fecha($version->created_at)->format('d/m/Y H:i') : '—' }}</td>
+                                <td><span class="ui-badge ui-badge-success">Vigente</span></td>
+                                <td><div class="flex flex-wrap gap-2">
+                                    <a href="{{ route('sistema.documentos', ['tipo' => $clave]) }}" class="ui-btn-secondary">Editar</a>
+                                    <a target="_blank" rel="noopener" href="{{ route('sistema.documentos.version', [$clave, $version->id ?? 0]) }}" class="ui-link self-center">Vista previa</a>
+                                </div></td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </x-sistema.panel>
+    @else
+    <div><a href="{{ route('sistema.documentos') }}" class="ui-btn-secondary">Ver todas las plantillas</a></div>
     <x-sistema.panel :titulo="$vigente->id ? 'Versión vigente #'.$vigente->id : 'Formato corporativo inicial'">
         <form method="POST" enctype="multipart/form-data" action="{{ route('sistema.documentos.publicar', $tipo) }}" class="space-y-3">
             @csrf
@@ -53,16 +74,38 @@
         </form>
     </x-sistema.panel>
     <x-sistema.panel titulo="Versiones publicadas">
-        <table class="ui-table">
-            <thead><tr><th>Versión</th><th>Fecha de publicación</th></tr></thead>
-            <tbody>
-                @forelse($versiones as $version)
-                    <tr><td>#{{ $version->id }}</td><td>{{ $version->created_at }}</td></tr>
-                @empty
-                    <tr><td colspan="2">Aún se usa el formato corporativo inicial.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
+        <div class="ui-table-scroll" tabindex="0" role="region" aria-label="Historial de versiones">
+            <table class="ui-table">
+                <thead><tr><th scope="col">Versión</th><th scope="col">Fecha de publicación</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
+                <tbody>
+                    @forelse($versiones as $version)
+                        <tr>
+                            <th scope="row">#{{ $version->id }}</th>
+                            <td>{{ app(\App\Sistema\IdentidadEmpresa::class)->fecha($version->created_at)->format('d/m/Y H:i') }}</td>
+                            <td>{{ $version->id === $vigente->id ? 'Vigente' : 'Histórica' }}</td>
+                            <td>
+                                <a class="ui-btn-secondary" href="{{ route('sistema.documentos.version', [$tipo, $version->id]) }}" target="_blank" rel="noopener">Vista previa</a>
+                                @if($version->id !== $vigente->id)
+                                    <details class="mt-2" @if(old('restaurar_version') == $version->id && $errors->has('current_password')) open @endif>
+                                        <summary class="cursor-pointer font-semibold">Restaurar esta versión</summary>
+                                        <form method="POST" action="{{ route('sistema.documentos.restaurar', [$tipo, $version->id]) }}" class="mt-2 space-y-2"
+                                            data-confirmar="¿Publicar una nueva versión con este formato para los próximos documentos?">
+                                            @csrf
+                                            <input type="hidden" name="restaurar_version" value="{{ $version->id }}">
+                                            <x-sistema.confirmacion />
+                                            <button class="ui-btn-primary">Restaurar y publicar</button>
+                                        </form>
+                                    </details>
+                                @endif
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="4">Aún se usa el formato corporativo inicial.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
         {{ $versiones->links() }}
     </x-sistema.panel>
+    @endif
 </x-sistema.pagina>

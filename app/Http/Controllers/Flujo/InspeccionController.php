@@ -78,7 +78,7 @@ class InspeccionController extends Controller
         $this->acceso->autorizar($request->user(), 'capturar');
         $regiones = Region::whereIn('id', $this->acceso->regiones($request->user(), 'capturar'))->orderBy('nombre')->get();
         $secciones = DB::table('inspeccion_secciones')->orderBy('orden')->get();
-        $articulos = DB::table('inspeccion_articulos')->where('activo', true)->whereNotNull('producto_codigo')
+        $articulos = $this->catalogo()
             ->orderBy('orden')->orderBy('id')->get()->groupBy('seccion');
         $procesos = ProcesoInspeccion::where('activo', true)->orderBy('nombre')->get();
         $preferencias = $request->validate([
@@ -125,6 +125,7 @@ class InspeccionController extends Controller
             $inspeccion = DB::transaction(function () use ($datos, $request, $archivos, $porProducto) {
                 $usuario = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
                 $this->acceso->autorizar($usuario, 'capturar');
+                app(\App\Services\VigenciaOperativa::class)->regiones([$datos['region_id']]);
                 $region = $this->acceso->regiones($usuario, 'capturar')->whereKey($datos['region_id'])->first();
                 $proceso = ProcesoInspeccion::whereKey($datos['proceso_id'])->where('activo', true)->lockForUpdate()->first();
                 if (!$proceso) {
@@ -191,6 +192,8 @@ class InspeccionController extends Controller
         $solicitadas = collect($cantidades)->filter(fn ($cantidad) => (int) $cantidad > 0);
         $catalogo = $this->catalogo()->whereIn('id', $solicitadas->keys())->lockForUpdate()->get()->keyBy('id');
 
+        app(\App\Services\VigenciaOperativa::class)->productos($catalogo->pluck('producto_codigo')->all(), 'cantidades');
+
         return $solicitadas->map(function ($cantidad, $id) use ($catalogo) {
             $articulo = $catalogo->get($id);
             if (!$articulo) {
@@ -203,7 +206,8 @@ class InspeccionController extends Controller
 
     private function catalogo(): \Illuminate\Database\Query\Builder
     {
-        return DB::table('inspeccion_articulos')->where('activo', true)->whereNotNull('producto_codigo');
+        return DB::table('inspeccion_articulos')->where('activo', true)
+            ->whereIn('producto_codigo', \App\Models\Producto::activos()->select('codigo'));
     }
 
     private function fotosDeProductos(\Illuminate\Support\Collection $lineas, array $fotos): array

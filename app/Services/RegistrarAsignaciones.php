@@ -54,6 +54,12 @@ class RegistrarAsignaciones
             throw ValidationException::withMessages(['colaborador_codigo' => 'El colaborador no está activo.']);
         }
         $bodegas = $items->pluck('bodega_id')->map(fn ($id) => (int) $id)->unique()->all();
+        $vigencia = app(VigenciaOperativa::class);
+        $vigencia->bodegas($bodegas);
+        $vigencia->productos($items->pluck('producto_codigo')->all());
+        if ($colaborador->region_id && !\App\Models\Region::whereKey($colaborador->region_id)->where('activa', true)->lockForUpdate()->first()) {
+            throw ValidationException::withMessages(['colaborador_codigo' => 'La región del colaborador está inactiva.']);
+        }
         $regiones = [$colaborador->region_id];
         $alcance = $this->inventario->autorizar($usuario, $permiso, $bodegas, $regiones, bloquear: true);
         foreach ($items as $item) {

@@ -26,7 +26,8 @@ class InventarioController extends Controller
             abort(403);
         }
 
-        $productos = DB::table('productos')
+        abort_unless($bodega->activo, 404);
+        $productos = DB::table('productos')->where('activo', true)
             ->orderBy('nombre')
             ->get();
 
@@ -45,7 +46,9 @@ class InventarioController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $data, $bodega) {
-            \App\Models\Producto::whereKey($data['producto_codigo'])->lockForUpdate()->firstOrFail();
+            $vigencia = app(\App\Services\VigenciaOperativa::class);
+            $vigencia->bodegas([$bodega->id]);
+            $vigencia->productos([$data['producto_codigo']]);
             $saldo = DB::table('inventarios')->where([
                 'producto_codigo' => $data['producto_codigo'], 'bodega_id' => $bodega->id, 'stock_tipo' => 'nuevo',
             ]);

@@ -58,6 +58,7 @@ class DevolucionPorBaja
 
         try {
             return DB::transaction(function () use ($usuario, $colaborador, $datos, $evidencia) {
+                app(VigenciaOperativa::class)->bodegas([$datos['bodega_id']]);
                 $persona = Colaborador::whereKey($colaborador->codigo)->lockForUpdate()->firstOrFail();
                 BajaPersonal::protegerCustodia($persona->codigo);
                 $cuenta = $usuario->fresh();

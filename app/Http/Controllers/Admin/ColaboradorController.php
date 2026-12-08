@@ -67,6 +67,9 @@ class ColaboradorController extends Controller
         $campos = app(ValoresCampos::class);
         $valores = $campos->preparar($request, 'colaboradores', true);
         DB::transaction(function () use ($data, $campos, $valores) {
+            if (isset($data['region_id'])) {
+                app(\App\Services\VigenciaOperativa::class)->regiones([$data['region_id']]);
+            }
             $campos->verificarClaveDisponible('colaboradores', $data['codigo']);
             $colaborador = Colaborador::create($data);
             $campos->guardar('colaboradores', $colaborador->codigo, $valores);
@@ -98,6 +101,9 @@ class ColaboradorController extends Controller
         $campos = app(ValoresCampos::class);
         DB::transaction(function () use ($request, $data, $campos, $colaborador) {
             $colaborador = Colaborador::whereKey($colaborador->codigo)->lockForUpdate()->firstOrFail();
+            if (isset($data['region_id']) && (int) $data['region_id'] !== (int) $colaborador->region_id) {
+                app(\App\Services\VigenciaOperativa::class)->regiones([$data['region_id']]);
+            }
             $anterior = $colaborador->codigo;
             $valores = $campos->preparar($request, 'colaboradores', false, $anterior);
             if ($anterior !== $data['codigo']) {

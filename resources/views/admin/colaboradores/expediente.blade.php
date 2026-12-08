@@ -43,7 +43,7 @@
             <dl class="grid gap-3 divide-y divide-line text-sm sm:grid-cols-3 sm:divide-x sm:divide-y-0">
                 <div class="py-2 sm:pr-3"><dt>Unidades bajo custodia</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ $ficha['total_custodia'] }}</dd></div>
                 <div class="py-2 sm:px-3"><dt>Incidencias registradas</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ $ficha['total_incidencias'] }}</dd></div>
-                <div class="py-2 sm:pl-3"><dt>Valor del equipo registrado</dt><dd class="mt-1 text-lg font-semibold tabular-nums">Q {{ number_format($ficha['total_general'], 2) }}</dd></div>
+                <div class="py-2 sm:pl-3"><dt>Valor del equipo registrado</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($ficha['total_general'], 2) }}</dd></div>
             </dl>
         </x-sistema.panel>
     @elseif(in_array($seccion, ['productos', 'historial'], true))
@@ -71,7 +71,7 @@
                                     <div><dt>Entregadas</dt><dd>{{ $fila['cantidad_entregada'] }}</dd></div>
                                     <div><dt>Movimiento inicial</dt><dd>{{ $fila['tipo_entrega'] }} · {{ $fila['condicion_salida'] }}</dd></div>
                                     <div><dt>Vencimiento estimado</dt><dd>{{ $fila['fecha_vencimiento'] ?? '—' }}</dd></div>
-                                    <div><dt>Costo unitario</dt><dd>Q {{ number_format($fila['costo_unitario'], 2) }}</dd></div>
+                                    <div><dt>Costo unitario</dt><dd>{{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($fila['costo_unitario'], 2) }}</dd></div>
                                     @if($fila['motivo_registrado'])<div><dt>Motivo</dt><dd>{{ $fila['motivo_registrado'] }}</dd></div>@endif
                                 </dl>
                                 @if($fila['retornos']->isNotEmpty() || $fila['incidencias']->isNotEmpty())
@@ -144,12 +144,12 @@
                     <div><dt>Estado</dt><dd>{{ $vehiculo['estado'] }}</dd></div>
                 </dl>
                 <details class="flujo-lectura mt-3">
-                    <summary>{{ $ficha['productos_vehiculo']->count() }} artículos · Q {{ number_format($ficha['total_productos_vehiculo'], 2) }}</summary>
+                    <summary>{{ $ficha['productos_vehiculo']->count() }} artículos · {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($ficha['total_productos_vehiculo'], 2) }}</summary>
                     <ul class="divide-y divide-line">
                         @foreach($ficha['productos_vehiculo'] as $producto)
                             <li class="py-3 text-sm">
                                 <strong>{{ $producto['producto'] }}</strong><p>{{ $producto['producto_codigo'] }} · {{ $producto['bodega'] }}</p>
-                                <p>{{ $producto['cantidad'] }} unidades · Q {{ number_format($producto['costo_unitario'], 2) }} por unidad · Q {{ number_format($producto['total'], 2) }} total</p>
+                                <p>{{ $producto['cantidad'] }} unidades · {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($producto['costo_unitario'], 2) }} por unidad · {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($producto['total'], 2) }} total</p>
                                 <p>{{ $producto['fecha'] }} · {{ $producto['motivo'] }} · {{ $producto['estado'] }}</p>
                             </li>
                         @endforeach

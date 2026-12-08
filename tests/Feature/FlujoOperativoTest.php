@@ -77,7 +77,8 @@ class FlujoOperativoTest extends TestCase
 
     public function test_catalogos_y_usuarios_asocian_coordinacion_sin_cambiar_almacenista(): void
     {
-        $this->actingAs($this->admin)->get(route('flujo.catalogos'))->assertOk()->assertSee('Cinta reflectiva')->assertSee('Robo injustificado')->assertDontSee('Máximo por inspección');
+        $this->actingAs($this->admin)->get(route('flujo.catalogos'))->assertOk()->assertSee('Robo injustificado')->assertDontSee('Máximo por inspección');
+        $this->get(route('flujo.catalogos', ['estado_articulo' => 'todos']))->assertOk()->assertSee('Cinta reflectiva');
         $this->post(route('flujo.catalogos.producto'), ['codigo' => 'P-NUEVO', 'nombre' => 'Equipo de inspección'])
             ->assertSessionHasNoErrors();
         $this->assertDatabaseHas('productos', ['codigo' => 'P-NUEVO']);
@@ -103,6 +104,17 @@ class FlujoOperativoTest extends TestCase
         $this->actingAs($this->ajeno)->get(route('dashboard'))->assertRedirect(route('coordinacion.dashboard'));
         $this->get(route('coordinacion.dashboard'))->assertOk();
         $this->get(route('flujo.catalogos'))->assertForbidden();
+    }
+
+    public function test_inspeccion_excluye_productos_inactivos_incluso_si_el_articulo_esta_visible(): void
+    {
+        Producto::whereKey('P-001')->update(['activo' => false]);
+        $this->actingAs($this->supervisor)->get(route('flujo.inspecciones.create'))
+            ->assertOk()->assertDontSee('name="cantidades['.$this->articulo.']"', false);
+        $this->postJson(route('flujo.inspecciones.store'), $this->datosInspeccion(1))
+            ->assertUnprocessable();
+        $this->assertDatabaseCount('inspecciones', 0);
+        $this->assertDatabaseHas('inspeccion_articulos', ['id' => $this->articulo, 'producto_codigo' => 'P-001', 'activo' => true]);
     }
 
     public function test_inspeccion_filtra_por_region_registra_puesto_y_protege_fotos(): void

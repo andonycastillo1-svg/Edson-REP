@@ -153,7 +153,7 @@ class SistemaAutogestionTest extends TestCase
     {
         $this->superadministrador();
         $vista = $this->get(route('sistema.rol', 1))->assertOk();
-        $vista->assertSee('Registrar compras')->assertSee('Documentos y reportes')
+        $vista->assertSee('Registrar compras')->assertSee('Documentación')->assertSee('Exportación')
             ->assertSee('name="reglas[compras.crear]" value="heredar" checked', false)
             ->assertSee('name="reglas[compras.crear]" value="permitir"', false)
             ->assertSee('name="reglas[compras.crear]" value="denegar"', false);

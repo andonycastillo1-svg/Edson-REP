@@ -140,19 +140,25 @@ class Seguridad
             $this->limitarCambiosDeCuenta($request->user());
         }
         $ambito = Role::find($request->integer('role_id'))?->ambito();
+        $mismoRol = $request->integer('role_id') === (int) $usuario->role_id;
+        $almacenistaActual = $usuario->almacenistasAsignados()->value('users.id');
         $data = $request->validate([
             'role_id' => ['required', 'integer', 'exists:roles,id'],
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', Rule::unique('users')->ignore($usuario->id)],
-            'bodega_id' => [Rule::requiredIf($ambito === 2), 'nullable', 'integer', 'exists:bodegas,id'],
+            'bodega_id' => [Rule::requiredIf($ambito === 2), 'nullable', 'integer',
+                Rule::exists('bodegas', 'id')->where(fn ($q) => $q->where(fn ($b) => $b->where('activo', true)
+                    ->orWhere('id', $mismoRol ? $usuario->bodega_id : null)))],
             'coordinador_id' => [
                 Rule::prohibitedIf(fn () => $ambito !== 3 || ($desdeUsuarios && !$this->permisos->permite($request->user(), 'flujo.configurar'))),
                 'nullable', 'integer',
-                Rule::exists('users', 'id')->where(fn ($q) => $q->whereIn('id', User::deAmbito(5)->select('users.id'))),
+                Rule::exists('users', 'id')->where(fn ($q) => $q->where(fn ($estado) => $estado
+                    ->whereIn('id', User::deAmbito(5)->select('users.id'))->orWhere('id', $mismoRol ? $usuario->coordinador_id : null))),
             ],
             'almacenista_id' => [
                 Rule::requiredIf($ambito === 3), 'nullable', 'integer',
-                Rule::exists('users', 'id')->where(fn ($q) => $q->whereIn('id', User::deAmbito(2)->select('users.id'))),
+                Rule::exists('users', 'id')->where(fn ($q) => $q->where(fn ($estado) => $estado
+                    ->whereIn('id', User::deAmbito(2)->select('users.id'))->orWhere('id', $mismoRol ? $almacenistaActual : null))),
             ],
             'password' => ['nullable', 'confirmed', $this->politicaContrasena()],
             'current_password' => ['required', 'string', 'max:255'],
@@ -160,11 +166,12 @@ class Seguridad
         $this->cambiar($request->user(), $data['current_password'], function (User $actor) use ($usuario, $data, $request, $campos, $desdeUsuarios) {
             $usuario = User::findOrFail($usuario->id);
             $rol = Role::findOrFail($data['role_id']);
-            abort_unless($rol->activo && isset(CatalogoPermisos::AMBITOS[$rol->ambito()]), 422);
+            $mismoRol = (int) $usuario->role_id === (int) $rol->id;
+            abort_unless(($rol->activo || $mismoRol) && isset(CatalogoPermisos::AMBITOS[$rol->ambito()]), 422);
             if ($desdeUsuarios) {
                 abort_unless($this->permisos->ruta($actor, 'admin.usuarios.update')
                     && $this->puedeEditarDesdeUsuarios($actor, $usuario)
-                    && $this->rolAsignable($actor, $rol, incluirAdministrativos: true), 403);
+                    && ($this->rolAsignable($actor, $rol, incluirAdministrativos: true) || (!$rol->activo && $mismoRol)), 403);
                 abort_if($actor->is($usuario) && (int) $usuario->role_id !== (int) $rol->id, 403);
             }
             if ($this->permisos->esSuperadministrador($usuario) && $rol->ambito() !== 1) {
@@ -173,6 +180,15 @@ class Seguridad
             $antes = $usuario->only(['role_id', 'bodega_id']);
             $antes['almacenista_id'] = $usuario->almacenistasAsignados()->value('users.id');
             $antes['coordinador_id'] = $usuario->coordinador_id;
+            if (isset($data['bodega_id']) && (!$mismoRol || (int) $data['bodega_id'] !== (int) $antes['bodega_id'])) {
+                app(\App\Services\VigenciaOperativa::class)->bodegas([$data['bodega_id']]);
+            }
+            foreach (['coordinador_id' => 5, 'almacenista_id' => 2] as $campo => $ambito) {
+                if (isset($data[$campo]) && (!$mismoRol || (int) $data[$campo] !== (int) $antes[$campo])
+                    && !User::deAmbito($ambito)->whereKey($data[$campo])->exists()) {
+                    throw ValidationException::withMessages([$campo => 'Selecciona un responsable activo.']);
+                }
+            }
             $cambio = Arr::only($data, ['role_id', 'name', 'email']) + [
                 'bodega_id' => $rol->ambito() === 2 ? $data['bodega_id'] : null,
                 'coordinador_id' => $rol->ambito() === 3 ? ($data['coordinador_id'] ?? $usuario->coordinador_id) : null,
@@ -241,6 +257,15 @@ class Seguridad
     {
         if (!$activo && $this->permisos->esSuperadministrador($usuario)) {
             throw ValidationException::withMessages(['usuario' => 'Revoca el permiso de Superadministrador antes de desactivar la cuenta.']);
+        }
+        if (!$activo && $usuario->acceso_activo) {
+            app(\App\Services\VigenciaOperativa::class)->inactivarCuenta($usuario);
+        }
+        if ($activo && $usuario->role?->activo === false) {
+            throw ValidationException::withMessages(['activo' => 'Asigna un rol activo antes de reactivar la cuenta.']);
+        }
+        if ($activo && $usuario->bodega_id) {
+            app(\App\Services\VigenciaOperativa::class)->bodegas([$usuario->bodega_id], 'activo');
         }
         $anterior = (bool) $usuario->acceso_activo;
         $usuario->forceFill(['acceso_activo' => $activo])->save();

@@ -2,10 +2,12 @@
 
 use App\Http\Controllers\Sistema\CampoController;
 use App\Http\Controllers\Sistema\ConfiguracionController;
+use App\Http\Controllers\Sistema\AsistenteController;
 use App\Http\Controllers\Sistema\DatosController;
 use App\Http\Controllers\Sistema\FormatoDocumentoController;
 use App\Http\Controllers\Sistema\DelegacionController;
 use App\Http\Controllers\Sistema\SeguridadController;
+use App\Http\Controllers\Sistema\VigenciaController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('identidad-sistema/logo', [ConfiguracionController::class, 'logo'])->name('sistema.logo');
@@ -25,9 +27,17 @@ Route::name('sistema.')->middleware(['auth', 'auto.logout'])->group(function () 
     });
 
     Route::prefix('admin/configuracion')->group(function () {
+        Route::get('asistente', [AsistenteController::class, 'index'])->middleware('sistema.permiso:seguridad')->name('asistente');
+        Route::post('asistente/{paso}', [AsistenteController::class, 'guardar'])->whereNumber('paso')
+            ->middleware(['sistema.permiso:seguridad', 'throttle:20,1'])->name('asistente.guardar');
+        Route::get('vigencia', [VigenciaController::class, 'index'])->name('vigencia');
+        Route::patch('vigencia/{catalogo}/{registro}', [VigenciaController::class, 'cambiar'])
+            ->whereIn('catalogo', ['bodegas', 'productos'])->middleware('throttle:20,1')->name('vigencia.cambiar');
         Route::get('/', [ConfiguracionController::class, 'index'])->middleware('sistema.permiso:configuracion')->name('configuracion');
         Route::controller(FormatoDocumentoController::class)->prefix('plantillas-documentos')->group(function () {
             Route::get('/', 'index')->name('documentos');
+            Route::get('{tipo}/versiones/{version}', 'consultarVersion')->whereNumber('version')->middleware('throttle:20,1')->name('documentos.version');
+            Route::post('{tipo}/versiones/{version}', 'restaurar')->whereNumber('version')->middleware('throttle:20,1')->name('documentos.restaurar');
             Route::post('{tipo}/vista-previa', 'vistaPrevia')->middleware('throttle:20,1')->name('documentos.vista_previa');
             Route::post('{tipo}', 'publicar')->middleware('throttle:20,1')->name('documentos.publicar');
         });
@@ -62,6 +72,7 @@ Route::name('sistema.')->middleware(['auth', 'auto.logout'])->group(function () 
         Route::controller(ConfiguracionController::class)->group(function () {
             Route::get('presentacion', 'presentacion')->middleware('sistema.permiso:sistema.presentacion')->name('presentacion');
             Route::put('presentacion/{modulo}', 'guardarPresentacion')->middleware('sistema.permiso:sistema.presentacion')->name('presentacion.guardar');
+            Route::get('empresa', 'empresa')->middleware('sistema.permiso:sistema.parametros')->name('empresa');
             Route::get('parametros', 'parametros')->middleware('sistema.permiso:sistema.parametros')->name('parametros');
             Route::put('parametros', 'guardarParametros')->middleware(['sistema.permiso:sistema.parametros', 'throttle:20,1'])->name('parametros.guardar');
             Route::get('notificaciones', 'notificaciones')->middleware('sistema.permiso:sistema.notificaciones')->name('notificaciones');

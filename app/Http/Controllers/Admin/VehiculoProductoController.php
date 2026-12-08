@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Schema;
 use App\Models\Producto;
 use App\Services\DocumentoPrivado;
 use App\Services\InventarioStockService;
+use App\Services\VigenciaOperativa;
 use App\Services\SolicitudInventarioService;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -81,12 +82,13 @@ class VehiculoProductoController extends Controller
 
         $inventariosQuery = Inventario::with(['producto', 'bodega'])
             ->disponiblesAgrupados()
+            ->whereHas('bodega', fn ($bodega) => $bodega->activos())
             ->whereHas('producto', function ($query) {
-                $query->whereRaw('LOWER(TRIM(categoria)) = ?', ['refacciones']);
+                $query->activos()->whereRaw('LOWER(TRIM(categoria)) = ?', ['refacciones']);
             })
             ->orderBy('producto_codigo');
 
-        $bodegasQuery = Bodega::orderBy('nombre');
+        $bodegasQuery = Bodega::activos()->orderBy('nombre');
 
         if (is_array($visibleBodegas)) {
             $inventariosQuery->whereIn('bodega_id', $visibleBodegas);
@@ -139,6 +141,9 @@ class VehiculoProductoController extends Controller
 
         try {
             $asignacion = DB::transaction(function () use ($data, $stock, $campos, $valores) {
+                $vigencia = app(VigenciaOperativa::class);
+                $vigencia->bodegas([$data['bodega_id']]);
+                $vigencia->productos([$data['producto_codigo']]);
                 Vehiculo::whereKey($data['vehiculo_vin'])->lockForUpdate()->firstOrFail();
                 $producto = Producto::findOrFail($data['producto_codigo']);
                 if (strtolower(trim((string) $producto->categoria)) !== 'refacciones') {

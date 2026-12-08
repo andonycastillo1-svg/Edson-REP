@@ -11,13 +11,13 @@ class Campo extends Model
     protected $fillable = [
         'modulo', 'clave', 'etiqueta', 'ayuda', 'tipo', 'predeterminado',
         'permiso_lectura', 'permiso_edicion', 'activo', 'obligatorio', 'formulario',
-        'tabla', 'filtro', 'exportacion', 'orden', 'archivado_en',
+        'tabla', 'filtro', 'buscar', 'exportacion', 'orden', 'archivado_en',
     ];
 
     protected $casts = [
         'predeterminado' => 'json', 'activo' => 'boolean', 'obligatorio' => 'boolean',
         'formulario' => 'boolean', 'tabla' => 'boolean', 'filtro' => 'boolean',
-        'exportacion' => 'boolean', 'archivado_en' => 'datetime',
+        'buscar' => 'boolean', 'exportacion' => 'boolean', 'archivado_en' => 'datetime',
     ];
 
     public function ordenable(): bool

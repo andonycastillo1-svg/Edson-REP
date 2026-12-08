@@ -1,5 +1,15 @@
 <x-sistema.pagina titulo="Catálogos operativos" :volver="route('dashboard')">
     <x-slot:acciones><x-ui.exportar-excel texto="Exportar regiones" /></x-slot:acciones>
+    <x-sistema.panel>
+        <form method="GET" class="flex flex-wrap items-end gap-2" aria-label="Filtrar catálogos por estado">
+            @foreach(['estado_region' => 'Regiones', 'estado_proceso' => 'Procesos', 'estado_articulo' => 'Artículos', 'estado_motivo' => 'Motivos'] as $nombre => $etiqueta)
+                <label class="grid gap-1 text-sm font-semibold">{{ $etiqueta }}
+                    <x-sistema.filtro-estado :name="$nombre" :estado="$filtros[$nombre] ?? 'activos'" :etiqueta="'Estado de '.$etiqueta" />
+                </label>
+            @endforeach
+            <button class="ui-btn-secondary">Aplicar filtros</button>
+        </form>
+    </x-sistema.panel>
     @if(app(\App\Services\FlujoAcceso::class)->puede(auth()->user(), 'configurar_regiones'))
     <x-sistema.panel titulo="Regiones">
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -74,6 +84,7 @@
                             </label>
                             <label class="text-sm">Código de inventario
                                 <input name="producto_codigo" value="{{ $articulo?->producto_codigo }}" list="productos-inspeccion" class="ui-input mt-1">
+                                @if($articulo?->producto_codigo && !$articulo->producto_activo)<span class="block text-xs">Referencia actual inactiva</span>@endif
                             </label>
                             <label class="text-sm">Sección
                                 <select name="seccion" class="ui-input mt-1" required>

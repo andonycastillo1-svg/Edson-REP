@@ -22,12 +22,15 @@ class CampoController extends Controller
     {
         $modulo = $request->string('modulo')->toString();
         abort_unless(Modulos::habilitado($modulo), 403);
+        $estado = $request->validate(['estado' => ['nullable', Rule::in(['activos', 'inactivos', 'archivados', 'todos'])]])['estado'] ?? 'activos';
         $q = $request->string('q')->trim()->limit(100)->toString();
         $campos = Campo::query()->whereIn('modulo', array_keys(Modulos::visibles()))->when(array_key_exists($modulo, Modulos::visibles()), fn ($consulta) => $consulta->where('modulo', $modulo))
+            ->when(in_array($estado, ['activos', 'inactivos'], true), fn ($consulta) => $consulta->whereNull('archivado_en')->where('activo', $estado === 'activos'))
+            ->when($estado === 'archivados', fn ($consulta) => $consulta->whereNotNull('archivado_en'))
             ->when($q !== '', fn ($consulta) => $consulta->where('etiqueta', 'like', '%'.$q.'%'))
             ->orderBy('modulo')->orderBy('orden')->orderBy('id')->paginate(20)->withQueryString();
 
-        return view('sistema.campos', compact('campos', 'modulo', 'q'));
+        return view('sistema.campos', compact('campos', 'modulo', 'q', 'estado'));
     }
 
     public function formulario(?Campo $campo = null)
@@ -37,7 +40,8 @@ class CampoController extends Controller
 
         $gruposPermisos = $permisos->groupBy(fn ($permiso) => strstr($permiso, '.', true))->map(
             fn ($permisos) => [
-                'titulo' => CatalogoPermisos::presentacion($permisos->first())['grupo'],
+                'titulo' => $permisos->first() && str_starts_with($permisos->first(), 'alertas.')
+                    ? 'Incidencias para revisión de RR. HH.' : CatalogoPermisos::presentacion($permisos->first())['grupo'],
                 'opciones' => $permisos->mapWithKeys(fn ($permiso) => [$permiso => CatalogoPermisos::presentacion($permiso)['titulo']])->sort(),
             ],
         )->sortBy('titulo');
@@ -69,6 +73,7 @@ class CampoController extends Controller
             'orden' => ['required', 'integer', 'between:0,65000'],
             'activo' => ['required', 'boolean'], 'obligatorio' => ['required', 'boolean'], 'formulario' => ['required', 'boolean'],
             'tabla' => ['required', 'boolean'], 'filtro' => ['required', 'boolean'], 'exportacion' => ['required', 'boolean'],
+            'buscar' => ['sometimes', 'required', 'boolean'],
             'predeterminado' => ['nullable', 'string', 'max:5000'],
             'seleccion_predeterminada' => ['nullable', 'array', 'max:100', 'prohibits:predeterminado'],
             'seleccion_predeterminada.*' => ['required', 'integer', 'min:0', 'distinct'],
@@ -83,6 +88,9 @@ class CampoController extends Controller
         }
         if ($data['filtro'] && in_array($data['tipo'], ['archivo', 'texto_largo'], true)) {
             throw ValidationException::withMessages(['filtro' => 'Ese tipo no admite filtros.']);
+        }
+        if ($data['tipo'] === 'archivo' && !empty($data['buscar'])) {
+            throw ValidationException::withMessages(['buscar' => 'Los archivos adjuntos no se pueden buscar por su contenido.']);
         }
         if ($data['tipo'] === 'archivo' && isset($data['predeterminado'])) {
             throw ValidationException::withMessages(['predeterminado' => 'Los archivos se adjuntan en cada registro.']);

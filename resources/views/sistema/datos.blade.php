@@ -23,7 +23,7 @@
         </div>
         <form method="GET" action="{{ $ruta }}" aria-label="Buscar, filtrar y ordenar {{ $nombre }}" class="mt-4 space-y-3">
             <div class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                @if($lectura)
+                @if($lectura || $buscarPersonalizados)
                     <label for="buscar-registros" class="min-w-0 text-sm font-semibold">Buscar registros
                         <input id="buscar-registros" type="search" name="q" value="{{ request('q') }}" maxlength="120" class="mt-1 w-full" placeholder="Escribe lo que buscas">
                     </label>

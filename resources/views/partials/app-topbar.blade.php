@@ -1,11 +1,11 @@
 @auth
     <header class="ui-topbar">
         <div class="ui-topbar-inner">
-            <a href="{{ route('dashboard') }}" class="ui-brand" aria-label="Inicio de Grupo NetSolutions">
+            <a href="{{ route('dashboard') }}" class="ui-brand" aria-label="Inicio de {{ app(\App\Sistema\IdentidadEmpresa::class)->valor('empresa') }}">
                 <x-logo-image class="ui-brand-logo" alt="" />
                 <span class="ui-brand-copy">
-                    <strong>{{ app(\App\Sistema\Ajustes::class)->general('nombre', 'Sistema de Inventario') }}</strong>
-                    <span>{{ app(\App\Sistema\Ajustes::class)->general('empresa', 'Grupo NetSolutions') }}</span>
+                    <strong>{{ app(\App\Sistema\IdentidadEmpresa::class)->valor('nombre') }}</strong>
+                    <span>{{ app(\App\Sistema\IdentidadEmpresa::class)->valor('empresa') }}</span>
                 </span>
             </a>
 

@@ -21,7 +21,7 @@
             $importe = $calculo['total'] ?? $alerta->referencia_proporcional;
         @endphp
         @if($importe !== null)
-            <p class="rounded-lg bg-slate-50 p-3 text-sm"><strong>Referencia económica para revisión de RR. HH.</strong> Q {{ number_format((float) $importe, 2) }}. La decisión se documenta en el seguimiento de RR. HH.</p>
+            <p class="rounded-lg bg-slate-50 p-3 text-sm"><strong>Referencia económica para revisión de RR. HH.</strong> {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format((float) $importe, 2) }}. La decisión se documenta en el seguimiento de RR. HH.</p>
         @elseif(!empty($calculo['falta']))
             <p class="ui-alert-warning">No calculable · {{ implode(' · ', $calculo['falta']) }}</p>
         @elseif($alerta->politica_motivo === 'proporcional')

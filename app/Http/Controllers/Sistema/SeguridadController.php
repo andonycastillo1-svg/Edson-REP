@@ -27,13 +27,18 @@ class SeguridadController extends Controller
 
     public function index(Request $request)
     {
-        $roles = Role::withCount('usuarios')->orderBy('nombre')->get();
+        $estados = ['nullable', Rule::in(['activos', 'inactivos', 'todos'])];
+        $datos = $request->validate(['estado' => $estados, 'estado_rol' => $estados]);
+        $estadoRol = $datos['estado_rol'] ?? 'activos';
+        $estado = $datos['estado'] ?? 'activos';
+        $roles = Role::withCount('usuarios')->when($estadoRol !== 'todos', fn ($q) => $q->where('activo', $estadoRol === 'activos'))->orderBy('nombre')->get();
+        $rolesActivos = Role::where('activo', true)->orderBy('nombre')->get();
         $q = $request->string('q')->trim()->limit(100)->toString();
-        $usuarios = User::with('role')->when($q !== '', fn ($query) => $query->where(
+        $usuarios = User::with('role')->when($estado !== 'todos', fn ($query) => $query->where('acceso_activo', $estado === 'activos'))->when($q !== '', fn ($query) => $query->where(
             fn ($scope) => $scope->where('name', 'like', '%'.$q.'%')->orWhere('email', 'like', '%'.$q.'%')
         ))->orderBy('name')->paginate(20)->withQueryString();
 
-        return view('sistema.seguridad', compact('roles', 'usuarios', 'q'));
+        return view('sistema.seguridad', compact('roles', 'rolesActivos', 'usuarios', 'q', 'estado', 'estadoRol'));
     }
 
     public function rol(Role $rol)
@@ -53,14 +58,14 @@ class SeguridadController extends Controller
             'nombre' => ['required', 'string', 'max:50', 'unique:roles,nombre'],
             'descripcion' => ['nullable', 'string', 'max:500'],
             'ambito_operativo' => ['required', 'integer', Rule::in(array_keys(CatalogoPermisos::AMBITOS))],
-            'copiar_rol' => ['nullable', 'integer', 'exists:roles,id'],
+            'copiar_rol' => ['nullable', 'integer', Rule::exists('roles', 'id')->where('activo', true)],
             'current_password' => ['required', 'string', 'max:255'],
         ]);
 
         $rol = $this->seguridad->cambiar($request->user(), $data['current_password'], function () use ($data) {
             $nuevo = Role::create(Arr::only($data, ['nombre', 'descripcion', 'ambito_operativo']));
             if (!empty($data['copiar_rol'])) {
-                $base = Role::findOrFail($data['copiar_rol']);
+                $base = Role::where('activo', true)->lockForUpdate()->findOrFail($data['copiar_rol']);
                 if ($base->ambito() !== $nuevo->ambito()) {
                     throw ValidationException::withMessages(['copiar_rol' => 'Solo se pueden copiar permisos del mismo ámbito.']);
                 }
@@ -98,6 +103,9 @@ class SeguridadController extends Controller
                 ->whereIn('user_id', $rol->usuarios()->select('id'))->exists()) {
                 throw ValidationException::withMessages(['activo' => 'El rol contiene Superadministradores activos.']);
             }
+            if (!$data['activo'] && $rol->activo) {
+                app(\App\Services\VigenciaOperativa::class)->inactivarRol($rol);
+            }
             $antes = $rol->only(['nombre', 'descripcion', 'activo']);
             $rol->update(Arr::only($data, ['nombre', 'descripcion', 'activo']));
             $this->cambiarReglas('rol', $rol->id, $rol->ambito(), $data['reglas'] ?? [], $this->permisos->reglasRol($rol));
@@ -117,9 +125,18 @@ class SeguridadController extends Controller
             ? ['permitido' => false, 'origen' => 'Rol inactivo'] : $this->permisos->resultadoRol($rol, $key)]);
         $super = $this->permisos->esSuperadministrador($usuario);
         $roles = Role::where('activo', true)->orderBy('nombre')->get()->filter(fn (Role $role) => isset(CatalogoPermisos::AMBITOS[$role->ambito()]));
-        $bodegas = Bodega::orderBy('nombre')->get();
-        $almacenistas = User::deAmbito(2)->orderBy('name')->get(['id', 'name']);
+        $bodegas = Bodega::activos()->orderBy('nombre')->get();
+        $almacenistas = User::deAmbito(2)->with('role')->orderBy('name')->get(['id', 'name', 'role_id', 'acceso_activo']);
         $almacenistaId = $usuario->almacenistasAsignados()->value('users.id');
+
+        if ($rol?->activo === false && isset(CatalogoPermisos::AMBITOS[$rol->ambito()])) {
+            $roles->push($rol);
+        }
+        $bodegaAsignada = $usuario->bodega;
+        $almacenistaAsignado = $usuario->almacenistasAsignados()->with('role')->first();
+        if ($almacenistaAsignado && !$almacenistas->contains('id', $almacenistaAsignado->id)) {
+            $almacenistas->push($almacenistaAsignado);
+        }
 
         $regiones = Region::where('activa', true)->orderBy('nombre')->get();
         $regionesOperativas = $usuario->regionesOperativas()->pluck('regiones.id')->all();
@@ -130,12 +147,14 @@ class SeguridadController extends Controller
         $bodegaPrincipal = app(\App\Services\BodegaAccessService::class)->principal();
         $operaRequerimientos = $bodegaPrincipal && DB::table('bodega_usuario_operativa')->where('user_id', $usuario->id)
             ->where('bodega_id', $bodegaPrincipal->id)->where('opera_requerimientos', true)->exists();
-        $titulares = User::where('acceso_activo', true)->whereKeyNot($usuario->id)->orderBy('name')->get(['id', 'name']);
+        $titulares = User::where('acceso_activo', true)->whereHas('role', fn ($rol) => $rol->where('activo', true))->whereKeyNot($usuario->id)->orderBy('name')->get(['id', 'name']);
+        $referenciasInactivas = Bodega::whereKey($bodegasOperativas)->where('activo', false)->pluck('nombre')
+            ->merge(Region::whereKey([...$regionesOperativas, ...$regionesAdicionales])->where('activa', false)->pluck('nombre'));
         $delegaciones = DelegacionOperativa::with('titular', 'autorizador', 'regiones', 'bodegas')->where('sustituto_id', $usuario->id)
             ->latest('id')->paginate(10)->withQueryString();
 
         return view('sistema.usuario', compact('usuario', 'catalogo', 'reglas', 'rol', 'efectivos', 'heredados', 'super',
-            'roles', 'bodegas', 'almacenistas', 'almacenistaId', 'regiones', 'regionesOperativas', 'regionesAdicionales', 'bodegasOperativas', 'bodegasInventario', 'bodegaPrincipal', 'operaRequerimientos', 'titulares', 'delegaciones'));
+            'roles', 'bodegas', 'bodegaAsignada', 'almacenistas', 'almacenistaId', 'referenciasInactivas', 'regiones', 'regionesOperativas', 'regionesAdicionales', 'bodegasOperativas', 'bodegasInventario', 'bodegaPrincipal', 'operaRequerimientos', 'titulares', 'delegaciones'));
     }
 
     public function permisosUsuario(Request $request, User $usuario)
@@ -168,9 +187,7 @@ class SeguridadController extends Controller
             $usuario = User::whereKey($usuario->id)->lockForUpdate()->firstOrFail();
             $elegidas = $datos['regiones'] ?? [];
             $antes = $usuario->regionesOperativas()->pluck('regiones.id')->all();
-            if (Region::whereKey($elegidas)->where('activa', false)->exists()) {
-                throw ValidationException::withMessages(['regiones' => 'Selecciona únicamente regiones activas.']);
-            }
+            app(\App\Services\VigenciaOperativa::class)->regiones($elegidas, 'regiones');
             $inactivas = Region::whereKey($antes)->where('activa', false)->pluck('id')->all();
             $usuario->regionesOperativas()->sync([...$elegidas, ...$inactivas]);
             $this->auditoria->registrar('seguridad', 'actualizar_regiones_operativas', $usuario->id,
@@ -181,12 +198,14 @@ class SeguridadController extends Controller
             $operativas = array_map('intval', $datos['bodegas_operativas'] ?? []);
             $inventario = array_map('intval', $datos['bodegas_inventario'] ?? []);
             $nuevas = array_values(array_unique([...$operativas, ...$inventario]));
+            app(\App\Services\VigenciaOperativa::class)->bodegas($nuevas, 'bodegas_operativas');
+            $inactivas = Bodega::whereKey(array_column($previas, 'bodega_id'))->where('activo', false)->pluck('id')->all();
             $principal = app(\App\Services\BodegaAccessService::class)->principal()?->id;
             $operaRequerimientos = (bool) ($datos['opera_requerimientos'] ?? false);
             if ($operaRequerimientos && (!$principal || !in_array((int) $principal, $nuevas, true))) {
                 throw ValidationException::withMessages(['bodegas_operativas' => 'Selecciona la bodega central para operar requerimientos de central.']);
             }
-            $bodegas->whereNotIn('bodega_id', $nuevas)->delete();
+            $bodegas->whereNotIn('bodega_id', [...$nuevas, ...$inactivas])->delete();
             $asignaciones = array_map(fn ($id) => ['user_id' => $usuario->id, 'bodega_id' => $id,
                 'opera_requerimientos' => $operaRequerimientos && $id === (int) $principal,
                 'opera_inventario' => in_array($id, $inventario, true)], $nuevas);

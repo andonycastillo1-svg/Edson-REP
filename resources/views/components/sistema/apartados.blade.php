@@ -2,27 +2,39 @@
 @php
     $usuario = auth()->user();
     $acceso = app(\App\Sistema\Permisos::class);
+    $super = $acceso->esSuperadministrador($usuario);
+    $permiso = fn ($clave) => $acceso->permite($usuario, 'sistema.'.$clave);
+    $vigencia = $acceso->ruta($usuario, 'admin.bodegas.edit') || app(\App\Services\FlujoAcceso::class)->puede($usuario, 'configurar');
     $apartados = [
-        'seguridad' => ['Roles y permisos', 'Administra el acceso por rol y las excepciones por cuenta.', ['sistema.seguridad', 'sistema.rol*', 'sistema.usuario*']],
-        'campos' => ['Campos personalizados', 'Agrega datos a los módulos y decide dónde se muestran.', ['sistema.campos*']],
-        'presentacion' => ['Formularios y tablas', 'Organiza los campos y columnas para todas las cuentas.', ['sistema.presentacion*']],
-        'parametros' => ['Parámetros generales', 'Configura identidad, inventario y opciones de sesión.', ['sistema.parametros*']],
-        'notificaciones' => ['Notificaciones', 'Elige qué avisos se envían y a quién.', ['sistema.notificaciones*']],
-        'documentos' => ['Plantillas de documentos', 'Configura y publica formatos de asignación, traslado y devolución.', ['sistema.documentos*']],
-        'auditoria' => ['Bitácora', 'Consulta quién realizó un cambio y cuándo.', ['sistema.auditoria']],
+        ['Empresa', 'Identidad, logotipo y datos institucionales.', ['empresa' => ['Identidad empresarial', $permiso('parametros')]]],
+        ['Usuarios y permisos', 'Roles, excepciones individuales y alcances operativos.', ['seguridad' => ['Roles y permisos', $super]]],
+        ['Inventario y operaciones', 'Parámetros, plazos y catálogos activos e inactivos.', [
+            'parametros' => ['Parámetros operativos', $permiso('parametros')],
+            'vigencia' => ['Estado de bodegas y productos', $vigencia],
+        ]],
+        ['Personalización', 'Campos y presentación de los módulos.', [
+            'campos' => ['Campos personalizados', $permiso('campos')],
+            'presentacion' => ['Formularios y tablas', $permiso('presentacion')],
+        ]],
+        ['Notificaciones', 'Eventos, destinatarios y recordatorios.', ['notificaciones' => ['Eventos y destinatarios', $permiso('notificaciones')]]],
+        ['Documentos', 'Formatos de asignación, traslado y devolución.', ['documentos' => ['Plantillas de documentos', $super]]],
+        ['Auditoría', 'Consulta de cambios y responsables.', ['auditoria' => ['Bitácora', $permiso('auditoria')]]],
     ];
 @endphp
-<nav aria-label="Apartados de configuración" @class(['grid gap-3 sm:grid-cols-2 lg:grid-cols-3' => $inicio, 'sistema-pestanas' => !$inicio])>
-    @foreach($apartados as $seccion => [$titulo, $descripcion, $rutas])
-        @if(in_array($seccion, ['seguridad', 'documentos']) ? $acceso->esSuperadministrador($usuario) : $acceso->permite($usuario, 'sistema.'.$seccion))
-            <a href="{{ route('sistema.'.$seccion) }}" @if(request()->routeIs(...$rutas)) aria-current="page" @endif
-               @class(['dashboard-card flex min-h-20 items-center justify-between gap-3' => $inicio])>
-                <span>
-                    <span class="block font-bold">{{ $titulo }}</span>
-                    @if($inicio)<span class="mt-1 block text-sm text-slate-600">{{ $descripcion }}</span>@endif
-                </span>
-                @if($inicio)<span aria-hidden="true" class="text-xl text-blue-700">›</span>@endif
-            </a>
+<nav aria-label="Apartados de configuración" @class(['grid gap-3 md:grid-cols-2 xl:grid-cols-3' => $inicio, 'sistema-pestanas' => !$inicio])>
+    @foreach($apartados as [$titulo, $descripcion, $enlaces])
+        @php($visibles = array_filter($enlaces, fn ($enlace) => $enlace[1]))
+        @continue(!$visibles)
+        @if($inicio)
+            <section class="rounded-lg border border-line bg-white p-3">
+                <h2 class="font-bold">{{ $titulo }}</h2>
+                <p class="mb-2 text-sm text-slate-600">{{ $descripcion }}</p>
         @endif
+        @if($inicio)<div class="flex flex-wrap gap-x-4 gap-y-1">@endif
+        @foreach($visibles as $seccion => [$etiqueta, $visible])
+            <a href="{{ route('sistema.'.$seccion) }}" @if(request()->routeIs('sistema.'.$seccion.'*') || ($seccion === 'seguridad' && request()->routeIs('sistema.rol*', 'sistema.usuario*'))) aria-current="page" @endif
+                @class(['text-sm font-semibold text-blue-800 underline decoration-blue-300 underline-offset-4 hover:decoration-blue-800' => $inicio])>{{ $inicio ? $etiqueta : ($seccion === array_key_first($visibles) && count($visibles) === 1 ? $titulo : $etiqueta) }}</a>
+        @endforeach
+        @if($inicio)</div></section>@endif
     @endforeach
 </nav>

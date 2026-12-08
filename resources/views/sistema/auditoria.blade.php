@@ -5,7 +5,7 @@
             <label class="block max-w-md text-sm font-semibold">Buscar actividad
                 <input type="search" name="q" value="{{ $datos['q'] ?? '' }}" maxlength="100" class="mt-1 w-full" placeholder="Por usuario, módulo o acción">
             </label>
-            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
                 <label for="bitacora-usuario" class="min-w-0 text-sm font-semibold">Usuario
                     <select id="bitacora-usuario" name="actor" class="mt-1 w-full" aria-label="Usuario">
                         <option value="">Todas las cuentas</option>
@@ -32,6 +32,9 @@
                         @endforeach
                     </select>
                 </label>
+                <label class="min-w-0 text-sm font-semibold">Registro relacionado
+                    <input type="text" name="registro" value="{{ $datos['registro'] ?? '' }}" maxlength="255" class="ui-input mt-1" placeholder="Identificador exacto">
+                </label>
                 <label class="min-w-0 text-sm font-semibold">Desde
                     <input name="desde" type="date" value="{{ $datos['desde'] ?? '' }}" class="mt-1 w-full">
                 </label>
@@ -53,9 +56,10 @@
                 <thead><tr><th scope="col">Fecha</th><th scope="col">Usuario</th><th scope="col">Actividad</th><th scope="col">Registro</th><th scope="col">Resultado</th></tr></thead>
                 <tbody>
                     @forelse($eventos as $evento)
+                        @php($fecha = app(\App\Sistema\IdentidadEmpresa::class)->fecha($evento->created_at))
                         @php($cambios = \App\Sistema\Bitacora::detalles($evento->antes, $evento->despues, $evento->accion))
                         <tr>
-                            <td class="whitespace-nowrap"><time datetime="{{ \Illuminate\Support\Carbon::parse($evento->created_at)->toDateTimeLocalString() }}">{{ \Illuminate\Support\Carbon::parse($evento->created_at)->format('d/m/Y H:i') }}</time></td>
+                            <td class="whitespace-nowrap"><time datetime="{{ $fecha->toIso8601String() }}">{{ $fecha->format('d/m/Y H:i') }}</time></td>
                             <td>{{ \App\Sistema\Bitacora::persona($actores->get($evento->actor_id, $evento)) }}</td>
                             <td>
                                 <p class="font-semibold">{{ \App\Sistema\Bitacora::accion($evento->accion) }}</p>

@@ -8,6 +8,10 @@
     <div class="grid gap-4 lg:grid-cols-2">
         <x-sistema.panel titulo="Roles">
             <p class="mb-2 text-sm">Selecciona un rol para administrar los permisos de sus cuentas.</p>
+            <form method="GET" class="mb-2 flex flex-wrap gap-2">
+                <x-sistema.filtro-estado name="estado_rol" :estado="$estadoRol" etiqueta="Filtrar roles por estado" />
+                <button type="submit" class="ui-btn-secondary">Filtrar</button>
+            </form>
             <ul class="divide-y divide-slate-200">
                 @foreach($roles as $rol)
                     <li class="flex items-center justify-between gap-3 py-3">
@@ -34,7 +38,7 @@
                 <label class="block text-sm font-semibold">Copiar permisos de un rol del mismo ámbito
                     <select name="copiar_rol" class="mt-1 w-full rounded-xl border-slate-300">
                         <option value="">Crear sin permisos</option>
-                        @foreach($roles as $rol)<option value="{{ $rol->id }}" @selected(old('copiar_rol') == $rol->id)>{{ $rol->nombre }}</option>@endforeach
+                        @foreach($rolesActivos as $rol)<option value="{{ $rol->id }}" @selected(old('copiar_rol') == $rol->id)>{{ $rol->nombre }}</option>@endforeach
                     </select>
                 </label>
                 <x-sistema.confirmacion />
@@ -48,6 +52,7 @@
         <form method="GET" class="mb-4 flex flex-wrap gap-2">
             <input type="hidden" name="vista" value="cuentas">
             <input name="q" value="{{ $q }}" aria-label="Buscar por nombre o correo" placeholder="Nombre o correo" class="rounded-xl border-slate-300">
+            <x-sistema.filtro-estado :estado="$estado" etiqueta="Filtrar cuentas por estado" />
             <button type="submit" class="ui-btn-secondary">Buscar cuenta</button>
         </form>
         <ul class="divide-y divide-slate-200">
@@ -70,7 +75,7 @@
                 <label class="text-sm font-semibold">Correo electrónico<input name="email" type="email" value="{{ old('email') }}" maxlength="255" required class="mt-1 w-full rounded-xl border-slate-300"></label>
                 <label class="text-sm font-semibold">Rol
                     <select name="role_id" required class="mt-1 w-full rounded-xl border-slate-300">
-                        @foreach($roles->filter(fn ($r) => $r->activo && $r->ambito() === 1) as $rol)<option value="{{ $rol->id }}" @selected(old('role_id') == $rol->id)>{{ $rol->nombre }}</option>@endforeach
+                        @foreach($rolesActivos->filter(fn ($r) => $r->activo && $r->ambito() === 1) as $rol)<option value="{{ $rol->id }}" @selected(old('role_id') == $rol->id)>{{ $rol->nombre }}</option>@endforeach
                     </select>
                 </label>
                 <label class="text-sm font-semibold">Contraseña inicial<input name="password" type="password" autocomplete="new-password" minlength="16" required class="mt-1 w-full rounded-xl border-slate-300"></label>

@@ -14,6 +14,7 @@ use App\Services\BodegaAccessService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
+use Illuminate\Validation\Rule;
 
 class BodegaController extends Controller
 {
@@ -26,11 +27,14 @@ class BodegaController extends Controller
     {
         $user = auth()->user();
 
+        $estado = $request->validate(['estado' => ['nullable', Rule::in(['activos', 'inactivos', 'todos'])]])['estado']
+            ?? ($request->boolean('xlsx') ? 'todos' : 'activos');
         $visibleBodegaIds = $this->bodegaAccess->visibleBodegaIds($user);
         $consulta = Bodega::query()
             ->when(is_array($visibleBodegaIds), fn ($query) => $visibleBodegaIds === []
                 ? $query->whereRaw('1 = 0')
                 : $query->whereIn('id', $visibleBodegaIds));
+        $consulta->when($estado !== 'todos', fn ($q) => $q->where('activo', $estado === 'activos'));
         app(ConsultaCampos::class)->filtrar($consulta, $request, 'bodegas');
         if ($request->boolean('xlsx')) {
             $exportar = app(ExportacionesOperativas::class);
@@ -75,6 +79,7 @@ class BodegaController extends Controller
 
         return view('admin.bodegas.index', [
             'bodegas' => $bodegas,
+            'estado' => $estado,
             'tablaCampos' => app(Presentacion::class)->operativa('bodegas', $user, $bodegas->pluck('id')),
         ]);
     }

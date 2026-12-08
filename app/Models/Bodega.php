@@ -8,6 +8,13 @@ class Bodega extends Model
 {
     protected $table = 'bodegas';
 
+    protected $casts = ['activo' => 'boolean'];
+
+    public function scopeActivos($consulta)
+    {
+        return $consulta->where($this->qualifyColumn('activo'), true);
+    }
+
     protected $fillable = [
         'nombre',
         'ubicacion',
