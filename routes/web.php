@@ -238,6 +238,7 @@ Route::middleware(['auth', 'auto.logout', 'role:1'])
         */
         Route::get('asignaciones/contexto', [AsignacionInventarioController::class, 'contexto'])->name('asignaciones.contexto');
         Route::get('asignaciones/participantes', [AsignacionInventarioController::class, 'participantes'])->name('asignaciones.participantes');
+        Route::get('asignaciones/productos-disponibles', [AsignacionInventarioController::class, 'productosDisponibles'])->name('asignaciones.productos_disponibles');
         Route::get('asignaciones/create', [AsignacionInventarioController::class, 'create'])
             ->name('asignaciones.create');
 
@@ -325,6 +326,7 @@ Route::middleware(['auth', 'auto.logout', 'role:2'])
 
         Route::get('asignaciones/contexto', [AsignacionInventarioController::class, 'contexto'])->name('asignaciones.contexto');
         Route::get('asignaciones/participantes', [AsignacionInventarioController::class, 'participantes'])->name('asignaciones.participantes');
+        Route::get('asignaciones/productos-disponibles', [AsignacionInventarioController::class, 'productosDisponibles'])->name('asignaciones.productos_disponibles');
         Route::get('asignaciones/create', [AsignacionInventarioController::class, 'create'])
             ->name('asignaciones.create');
 

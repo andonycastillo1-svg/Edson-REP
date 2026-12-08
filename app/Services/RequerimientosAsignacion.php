@@ -50,8 +50,7 @@ class RequerimientosAsignacion
                 ->when($regiones !== null, fn ($q) => $q->whereIn('region_id', $regiones))
                 ->whereHas('colaborador', fn ($q) => $q->where('estado', 'Activo')
                     ->when($regiones !== null, fn ($q) => $q->whereIn('region_id', $regiones)))
-                ->whereHas('necesidades', fn ($q) => $q->where('cantidad', '>', 0)
-                    ->whereRaw('consolidado_necesidades.cantidad > (select count(*) from asignaciones_inventarios where requerimiento_id = consolidado_necesidades.id)')));
+                ->whereHas('necesidades', $this->conUnidadesPendientes(...)));
     }
 
     public function verificar(User $usuario, int $id, bool $bloquear = false, string $permiso = 'asignaciones.crear'): Consolidado
@@ -75,6 +74,22 @@ class RequerimientosAsignacion
                     ->when($regiones !== null, fn ($q) => $q->whereIn('region_id', $regiones))))
             ->where('cantidad', '>', 0)->orderBy('consolidado_colaborador_id')->orderBy('producto_codigo')->get()
             ->filter(fn ($fila) => $fila->cantidad > $fila->asignaciones_count);
+    }
+
+    public function participantesPendientes(Consolidado $consolidado, User $usuario): Builder
+    {
+        $regiones = $this->regiones($usuario, 'asignaciones.crear');
+
+        return $consolidado->participantes()->getQuery()
+            ->when($regiones !== null, fn ($q) => $q->whereIn('region_id', $regiones)
+                ->whereHas('colaborador', fn ($q) => $q->whereIn('region_id', $regiones)))
+            ->whereHas('necesidades', $this->conUnidadesPendientes(...));
+    }
+
+    private function conUnidadesPendientes(Builder $consulta): Builder
+    {
+        return $consulta->where('cantidad', '>', 0)
+            ->whereRaw('consolidado_necesidades.cantidad > (select count(*) from asignaciones_inventarios where requerimiento_id = consolidado_necesidades.id)');
     }
 
     public function cantidadesDisponibles(array $bodegas, array $codigos): Collection
