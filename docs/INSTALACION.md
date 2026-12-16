@@ -1,5 +1,7 @@
 # Instalación
 
+> **Guía de desarrollo local.** Para una instalación nueva de la empresa, consultar primero [la auditoría](auditoria-bd/README.md) y [el procedimiento de instalación limpia](auditoria-bd/INSTALACION.md). El historial incluye operaciones que retiran índices y pueden eliminar asociaciones en una base poblada.
+
 ## Requisitos
 
 - PHP compatible con la versión de Laravel del proyecto (**Pendiente de confirmar versión exacta en el entorno de despliegue**).
@@ -46,18 +48,18 @@ No guardar contraseñas reales en documentación ni en el repositorio.
 php artisan migrate
 ```
 
-Seeders detectados:
+En la base nueva, configurar las credenciales de arranque por canal seguro y seleccionar explícitamente cada seeder.
 
 ```bash
 php artisan db:seed --class=RolesSeeder
 php artisan db:seed --class=AdminSeeder
 ```
 
-`DatabaseSeeder` no llama explícitamente a `RolesSeeder` ni `AdminSeeder`; **Pendiente de confirmar** si se usan manualmente en producción.
+`DatabaseSeeder` genera una cuenta ficticia y no llama a los dos seeders anteriores. Excluir la siembra predeterminada de producción. Consultar los [requisitos de acceso inicial](auditoria-bd/INSTALACION.md).
 
 ## Storage público
 
-El sistema guarda PDFs, imágenes y adjuntos en disco `public` en varios flujos. Ejecutar:
+Los adjuntos nuevos de `DocumentoPrivado` usan el disco `documentos`. Algunos archivos históricos pueden estar en `public`. Antes de enlazarlo, [comprobar que no se exponga evidencia](auditoria-bd/RESPALDO.md). Solo para recursos destinados a acceso público utilizar el siguiente comando.
 
 ```bash
 php artisan storage:link
