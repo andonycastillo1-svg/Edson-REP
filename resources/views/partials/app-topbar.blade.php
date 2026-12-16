@@ -1,11 +1,13 @@
 @auth
     <header class="ui-topbar">
         <div class="ui-topbar-inner">
-            <a href="{{ route('dashboard') }}" class="ui-brand" aria-label="Inicio de {{ app(\App\Sistema\IdentidadEmpresa::class)->valor('empresa') }}">
+            <a href="{{ route('dashboard') }}" class="ui-brand" aria-label="Inicio de {{ app(\App\Sistema\IdentidadEmpresa::class)->marca() }}">
                 <x-logo-image class="ui-brand-logo" alt="" />
                 <span class="ui-brand-copy">
                     <strong>{{ app(\App\Sistema\IdentidadEmpresa::class)->valor('nombre') }}</strong>
-                    <span>{{ app(\App\Sistema\IdentidadEmpresa::class)->valor('empresa') }}</span>
+                    @if($empresa = app(\App\Sistema\IdentidadEmpresa::class)->valor('empresa'))
+                        <span>{{ $empresa }}</span>
+                    @endif
                 </span>
             </a>
 

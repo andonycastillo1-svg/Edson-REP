@@ -15,6 +15,7 @@
             @csrf
             @switch($paso)
                 @case(1)
+                    <p class="text-sm">Configura el nombre comercial y los datos de tu empresa para los encabezados y los nuevos documentos. Si no cargas un logotipo, se usará el icono genérico.</p>
                     @include('sistema.identidad-campos', ['asistente' => true])
                     @break
                 @case(2)

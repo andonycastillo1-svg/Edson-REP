@@ -2,16 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Models\AsignacionVehiculo;
 use App\Models\Bodega;
+use App\Models\Colaborador;
 use App\Models\Inventario;
 use App\Models\Operacion;
 use App\Models\Producto;
 use App\Models\Region;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\Vehiculo;
 use App\Services\FormatosDocumento;
 use App\Sistema\Ajustes;
 use App\Sistema\Campo;
+use App\Sistema\IdentidadEmpresa;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -29,6 +33,7 @@ class AutogestionEmpresarialTest extends TestCase
     {
         parent::setUp();
         $this->withoutVite();
+        config(['app.name' => 'Edson-REP']);
         foreach ([1 => 'Administrador', 2 => 'Almacenista', 3 => 'Supervisor', 4 => 'Recursos Humanos'] as $id => $nombre) {
             DB::table('roles')->insert(compact('id', 'nombre'));
         }
@@ -36,6 +41,97 @@ class AutogestionEmpresarialTest extends TestCase
         DB::table('sistema_superadministradores')->insert(['user_id' => $this->administrador->id, 'activo' => true]);
         $this->central = Bodega::create(['nombre' => 'Central QA', 'tipo' => 'Principal']);
         $this->actingAs($this->administrador);
+    }
+
+    public function test_el_primer_acceso_es_neutral_y_solo_solicita_la_empresa_al_superadministrador(): void
+    {
+        $this->post(route('logout'));
+        $this->get(route('login'))->assertOk()->assertSee('Edson-REP')->assertSee('img/logo.png')
+            ->assertDontSee('NetSolutions')->assertDontSee('GNS')->assertDontSee('ui-acceso-empresa');
+        $this->assertNull(app(IdentidadEmpresa::class)->valor('empresa'));
+        $operador = User::factory()->create(['role_id' => 2]);
+        $this->post(route('login'), ['email' => $operador->email, 'password' => 'password'])
+            ->assertRedirect(route('dashboard'));
+        $this->post(route('logout'));
+        $credenciales = ['email' => $this->administrador->email, 'password' => 'password'];
+        $this->post(route('login'), $credenciales)->assertRedirect(route('sistema.asistente'));
+        $this->get(route('sistema.asistente'))->assertOk()->assertSee('Configura el nombre comercial')
+            ->assertSee('Sin configurar')->assertDontSee('NetSolutions');
+        $this->assertDatabaseMissing('sistema_ajustes', ['clave' => 'general']);
+
+        $this->put(route('sistema.parametros.guardar'), ['empresa' => 'Comercial Sierra', 'nombre' => 'Mi inventario'])
+            ->assertSessionHasNoErrors();
+        $this->post(route('logout'));
+        $this->get(route('login'))->assertOk()->assertSee('Comercial Sierra')->assertSee('Mi inventario');
+        $this->post(route('login'), $credenciales)->assertRedirect(route('dashboard'));
+        $this->get(route('sistema.empresa'))->assertOk()->assertSee('Inicio de Comercial Sierra');
+    }
+
+    public function test_las_hojas_neutrales_y_las_plantillas_heredadas_respetan_la_identidad_de_cada_emision(): void
+    {
+        Storage::fake('documentos');
+        $documentos = app(FormatosDocumento::class);
+        $icono = 'data:image/png;base64,'.base64_encode(file_get_contents(public_path('img/logo.png')));
+        foreach (array_keys(FormatosDocumento::TIPOS) as $tipo) {
+            $base = $documentos->fusionar($tipo, null);
+            $this->assertSame('Edson-REP', $base['empresa']);
+            $this->assertSame($icono, $base['logo_uri']);
+            $this->get(route('sistema.documentos.version', [$tipo, 0]))->assertOk()
+                ->assertSee('Edson-REP')->assertDontSee('NetSolutions')->assertDontSee('Net Solutions');
+        }
+        $neutral = $documentos->emitir('asignacion', 'sin-empresa');
+        $this->assertStringContainsString('responsable ante la empresa', $neutral['condiciones']);
+        $this->assertTrue($neutral['predeterminado']);
+        $this->assertSame('Edson-REP', $documentos->identidadVehiculo('vehiculo-asignacion', '99')['empresa']);
+        $documentos->fijarIdentidadVehiculo('vehiculo-asignacion', '99');
+
+        $ruta = route('sistema.parametros.guardar');
+        $this->put($ruta, ['empresa' => 'Primera', 'razon_social' => 'Primera S.A.', 'direccion' => 'Avenida 1',
+            'logo' => UploadedFile::fake()->image('primera.png')])->assertSessionHasNoErrors();
+        $base = $documentos->fusionar('asignacion', null);
+        $this->post(route('sistema.documentos.publicar', 'asignacion'), [
+            'empresa' => $base['empresa'], 'condiciones' => str_replace("\n", "\r\n", $base['condiciones']),
+            'titulo' => 'Entrega personalizada', 'firma_1' => 'Entrega', 'firma_2' => 'Recibe',
+            'distribucion' => 'compacta', 'ancho_logo' => 64, 'current_password' => 'password',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $primera = $documentos->emitir('asignacion', 'primera');
+        $this->assertSame('Primera', $primera['empresa']);
+        $this->assertSame('Avenida 1', $primera['identidad']['direccion']);
+        $this->assertStringContainsString('ante Primera S.A.', $primera['condiciones']);
+        $this->assertNotSame($icono, $primera['logo_uri']);
+
+        $this->put($ruta, ['empresa' => 'Segunda', 'razon_social' => 'Segunda S.A.', 'quitar_logo' => true])
+            ->assertSessionHasNoErrors();
+        $segunda = $documentos->emitir('asignacion', 'segunda');
+        $this->assertSame('Entrega personalizada', $segunda['titulo']);
+        $this->assertSame('Segunda', $segunda['empresa']);
+        $this->assertStringContainsString('ante Segunda S.A.', $segunda['condiciones']);
+        $this->assertSame($icono, $segunda['logo_uri']);
+        $this->assertSame($neutral, $documentos->emitido('asignacion', 'sin-empresa'));
+        $this->assertSame($primera, $documentos->emitir('asignacion', 'primera'));
+        $this->assertSame('Edson-REP', $documentos->identidadVehiculo('vehiculo-asignacion', '99')['empresa']);
+        $this->assertDatabaseCount('documento_versiones_emitidas', 4);
+    }
+
+    public function test_las_versiones_anteriores_sin_logo_conservan_el_recurso_original_y_su_texto(): void
+    {
+        $documentos = app(FormatosDocumento::class);
+        $datos = json_encode(['empresa' => 'Empresa anterior', 'moneda' => 'HNL'], JSON_THROW_ON_ERROR);
+        foreach (['sin-identidad' => null, 'con-identidad' => $datos] as $registro => $identidad) {
+            DB::table('documento_versiones_emitidas')->insert(compact('registro', 'identidad') + [
+                'tipo' => 'asignacion', 'created_at' => now(),
+            ]);
+        }
+        $anterior = $documentos->emitido('asignacion', 'sin-identidad');
+        $this->assertStringContainsString('ante Grupo Net Solutions', $anterior['condiciones']);
+        $this->assertFalse($anterior['predeterminado']);
+        $this->assertSame('data:image/png;base64,'.base64_encode(file_get_contents(resource_path('documentos/historico/logo.png'))), $anterior['logo_uri']);
+        $configurada = $documentos->emitido('asignacion', 'con-identidad');
+        $this->assertSame('Empresa anterior', $configurada['empresa']);
+        $this->assertSame('HNL', $configurada['moneda']);
+        $this->assertSame($anterior['logo_uri'], $configurada['logo_uri']);
+        $this->assertNotSame($anterior['logo_uri'], $documentos->fusionar('asignacion', null)['logo_uri']);
+        $this->assertDatabaseHas('documento_versiones_emitidas', ['registro' => 'con-identidad', 'identidad' => $datos]);
     }
 
     public function test_identidad_archivos_versiones_y_auditoria_se_conservan_al_publicar_o_restaurar(): void
@@ -56,6 +152,10 @@ class AutogestionEmpresarialTest extends TestCase
         $inicial = $documentos->emitir('traslado', 'nuevo');
         $this->assertSame('Taller Operativo Demo', $inicial['empresa']);
         $this->assertSame('HNL', $inicial['moneda']);
+        // La primera asignación se creó antes de que se guardaran versiones.
+        Vehiculo::create(['vin' => 'VIN-DE-PRUEBA', 'placa' => 'PLACA-QA', 'marca' => 'Marca QA', 'modelo' => 'Modelo QA']);
+        Colaborador::create(['codigo' => 'C01', 'nombre' => 'Ana de prueba', 'puesto' => 'Técnica', 'estado' => 'Activo']);
+        $anterior = AsignacionVehiculo::create(['vehiculo_vin' => 'VIN-DE-PRUEBA', 'colaborador_codigo' => 'C01', 'fecha_inicio' => today(), 'activa' => true]);
         $documentos->fijarIdentidadVehiculo('vehiculo-asignacion', '2');
         $this->assertStringStartsWith('data:image/png;base64,', $inicial['logo_uri']);
 
@@ -71,8 +171,9 @@ class AutogestionEmpresarialTest extends TestCase
         $this->put(route('sistema.parametros.guardar'), ['empresa' => 'Nueva marca Demo', 'quitar_logo' => true])
             ->assertSessionHasNoErrors();
         $this->assertSame($inicial, $documentos->emitir('traslado', 'nuevo'));
+        $this->assertSame('Plantilla demo', $documentos->emitir('traslado', 'plantilla-personalizada')['empresa']);
         $this->assertSame('Taller Operativo Demo', $documentos->identidadVehiculo('vehiculo-asignacion', '2')['empresa']);
-        $this->assertSame('Grupo NetSolutions', $documentos->identidadVehiculo('vehiculo-asignacion', '1')['empresa']);
+        $this->assertSame('Grupo NetSolutions', $documentos->identidadVehiculo('vehiculo-asignacion', (string) $anterior->id)['empresa']);
         $this->get(route('sistema.documentos.version', ['traslado', $primera]))->assertOk()->assertSee('Versión original QA');
         $this->get(route('sistema.documentos.version', ['asignacion', $primera]))->assertNotFound();
         $restaurar = route('sistema.documentos.restaurar', ['traslado', $primera]);

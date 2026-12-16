@@ -39,6 +39,9 @@ class RolesSeeder extends Seeder
             if (DB::table('users')->exists()) {
                 return;
             }
+            if ($roles->count() === 1 && ! DB::table('sistema_ajustes')->whereIn('clave', ['general', 'asistente_inicial'])->exists()) {
+                $this->neutralizarMotivoInicial();
+            }
             foreach (['panel.consultar', 'flujo.inspecciones', 'flujo.consolidados', 'flujo.revisar'] as $permiso) {
                 $clave = ['role_id' => $rol->id, 'permiso' => $permiso];
                 if (! DB::table('sistema_permisos_rol')->where($clave)->exists()) {
@@ -46,5 +49,20 @@ class RolesSeeder extends Seeder
                 }
             }
         });
+    }
+
+    private function neutralizarMotivoInicial(): void
+    {
+        // M69 crea este motivo antes del primer arranque. No tocar catálogos ya personalizados.
+        if (DB::table('asignaciones_inventarios')->exists()
+            || DB::table('motivos_asignacion')->where('codigo', 'cambio_por_cliente')->exists()) {
+            return;
+        }
+        $motivo = DB::table('motivos_asignacion')->where('codigo', 'cambio_por_energuate')->lockForUpdate()->first();
+        if ($motivo && $motivo->codigo === 'cambio_por_energuate' && $motivo->nombre === 'Cambio por Energuate'
+            && $motivo->politica === 'sin_propuesta' && $motivo->activo) {
+            DB::table('motivos_asignacion')->where('id', $motivo->id)
+                ->update(['codigo' => 'cambio_por_cliente', 'nombre' => 'Cambio por solicitud del cliente']);
+        }
     }
 }

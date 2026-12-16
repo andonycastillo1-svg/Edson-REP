@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield('title', 'Acceso') · {{ app(\App\Sistema\IdentidadEmpresa::class)->valor('empresa') }}</title>
+    <title>@yield('title', 'Acceso') · {{ app(\App\Sistema\IdentidadEmpresa::class)->marca() }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="ui-shell ui-acceso">
@@ -13,7 +13,9 @@
             <x-logo-image class="ui-acceso-logo" alt="" />
             <div>
                 <p class="ui-acceso-producto">{{ app(\App\Sistema\IdentidadEmpresa::class)->valor('nombre') }}</p>
-                <p class="ui-acceso-empresa">{{ app(\App\Sistema\IdentidadEmpresa::class)->valor('empresa') }}</p>
+                @if($empresa = app(\App\Sistema\IdentidadEmpresa::class)->valor('empresa'))
+                    <p class="ui-acceso-empresa">{{ $empresa }}</p>
+                @endif
             </div>
         </div>
         <div class="ui-acceso-contenido">

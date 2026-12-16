@@ -28,7 +28,7 @@ class FormatoDocumentoController extends Controller
         }
         abort_unless(is_string($tipo) && isset(FormatosDocumento::TIPOS[$tipo]), 404);
         $vigente = $this->formatos->vigente($tipo);
-        $formato = $this->formatos->fusionar($tipo, $vigente->configuracion, app(IdentidadEmpresa::class)->datos());
+        $formato = $this->formatos->fusionar($tipo, $vigente->configuracion);
         $campos = $this->formatos->campos($tipo);
         $versiones = DB::table('documento_formatos')->where('tipo', $tipo)->latest('id')->paginate(10)->withQueryString();
 
@@ -38,9 +38,7 @@ class FormatoDocumentoController extends Controller
     public function vistaPrevia(Request $request, string $tipo)
     {
         $datos = $this->validar($request, $tipo);
-        $formato = $this->formatos->preparar($tipo, $datos);
-        $base = $this->formatos->fusionar($tipo, null, app(IdentidadEmpresa::class)->datos());
-        $formato += ['moneda' => $base['moneda'], 'identidad' => $base['identidad']];
+        $formato = $this->formatos->preparar($tipo, $datos) + $this->formatos->fusionar($tipo, null);
 
         return $this->muestra($request, $tipo, $formato);
     }
@@ -51,7 +49,7 @@ class FormatoDocumentoController extends Controller
             abort_unless(app(Permisos::class)->esSuperadministrador($request->user()), 403);
             abort_unless(isset(FormatosDocumento::TIPOS[$tipo]), 404);
 
-            return $this->muestra($request, $tipo, $this->formatos->fusionar($tipo, null, app(IdentidadEmpresa::class)->datos()));
+            return $this->muestra($request, $tipo, $this->formatos->fusionar($tipo, null));
         }
         $fila = $this->version($request, $tipo, $version);
 
