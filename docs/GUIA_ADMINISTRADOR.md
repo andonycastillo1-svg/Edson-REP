@@ -15,6 +15,8 @@ Un rol reúne los permisos generales de varias cuentas. El **Superadministrador*
 3. En cada tarjeta, elige **Heredar** para usar el acceso base del rol, **Permitir** para conceder el permiso o **Denegar** para restringirlo. **Acceso efectivo** muestra lo que está guardado. **Sin guardar** identifica una selección pendiente.
 4. Selecciona **Ir a guardar**, escribe tu contraseña actual y pulsa **Guardar rol**.
 
+Para cambiar solo el nombre, pulsa **Renombrar** junto al rol, escribe un nombre único de hasta 50 caracteres, confirma tu contraseña y pulsa **Guardar nombre**. Se conservan las cuentas, el estado, el ámbito y los permisos. El cambio queda en la bitácora. La condición de Superadministrador se concede a cada cuenta por separado.
+
 Para crear un rol, abre **Crear o duplicar un rol**, selecciona el ámbito y, si necesitas un punto de partida, copia un rol del mismo ámbito. Un rol nuevo creado sin copia empieza sin permisos.
 
 **Ejemplo.** En las tarjetas de **Compras**, deja **Consultar compras** en Permitir y **Registrar compras** en Denegar para un rol de consulta.

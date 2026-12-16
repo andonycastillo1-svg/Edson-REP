@@ -7,7 +7,7 @@
     @unless($verCuentas)
     <div class="grid gap-4 lg:grid-cols-2">
         <x-sistema.panel titulo="Roles">
-            <p class="mb-2 text-sm">Selecciona un rol para administrar los permisos de sus cuentas.</p>
+            <p class="mb-2 text-sm">Selecciona un rol para cambiar su nombre o administrar sus permisos.</p>
             <form method="GET" class="mb-2 flex flex-wrap gap-2">
                 <x-sistema.filtro-estado name="estado_rol" :estado="$estadoRol" etiqueta="Filtrar roles por estado" />
                 <button type="submit" class="ui-btn-secondary">Filtrar</button>
@@ -15,8 +15,11 @@
             <ul class="divide-y divide-slate-200">
                 @foreach($roles as $rol)
                     <li class="flex items-center justify-between gap-3 py-3">
-                        <a class="font-semibold text-blue-700" href="{{ route('sistema.rol', $rol) }}">{{ $rol->nombre }}</a>
-                        <span class="text-sm text-slate-600">{{ $rol->usuarios_count }} cuentas · {{ $rol->activo ? 'Activo' : 'Inactivo' }}</span>
+                        <div class="min-w-0">
+                            <a class="break-words font-semibold text-blue-700" href="{{ route('sistema.rol', $rol) }}">{{ $rol->nombre }}</a>
+                            <p class="text-sm text-slate-600">{{ $rol->usuarios_count }} cuentas · {{ $rol->activo ? 'Activo' : 'Inactivo' }}</p>
+                        </div>
+                        <a class="ui-btn-secondary shrink-0" href="{{ route('sistema.rol', $rol) }}#nombre-rol" aria-label="Renombrar {{ $rol->nombre }}">Renombrar</a>
                     </li>
                 @endforeach
             </ul>

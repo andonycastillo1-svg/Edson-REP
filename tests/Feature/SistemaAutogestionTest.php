@@ -105,6 +105,73 @@ class SistemaAutogestionTest extends TestCase
         $this->assertDatabaseMissing('sistema_superadministradores', ['user_id' => $this->admin->id]);
     }
 
+    public function test_renombrar_rol_conserva_cuentas_ambito_permisos_y_registra_el_cambio(): void
+    {
+        $this->superadministrador();
+        $rol = Role::create(['nombre' => 'Entrega', 'descripcion' => 'Turno de día', 'ambito_operativo' => 2]);
+        $usuario = User::factory()->create(['role_id' => $rol->id, 'bodega_id' => $this->regional->id]);
+        $regla = ['role_id' => $rol->id, 'permiso' => 'bodegas.consultar', 'permitido' => true];
+        $excepcion = ['user_id' => $usuario->id, 'permiso' => 'bodegas.consultar', 'permitido' => false];
+        DB::table('sistema_permisos_rol')->insert($regla);
+        DB::table('sistema_permisos_usuario')->insert($excepcion);
+        $ruta = route('sistema.rol.renombrar', $rol);
+        $this->get(route('sistema.seguridad'))->assertOk()->assertSee('Renombrar Entrega');
+        $this->get(route('sistema.rol', $rol))->assertOk()->assertSee($ruta)->assertSee('Guardar nombre');
+        $datos = ['nombre' => '  Despacho   regional  ', 'current_password' => 'password'];
+        $this->patch($ruta, $datos)->assertSessionHasNoErrors()->assertRedirect(route('sistema.rol', $rol));
+        $this->patch($ruta, $datos)->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('roles', ['id' => $rol->id, 'nombre' => 'Despacho regional', 'activo' => true,
+            'descripcion' => 'Turno de día', 'ambito_operativo' => 2]);
+        $this->assertSame($rol->id, $usuario->fresh()->role_id);
+        $this->assertSame(2, $usuario->fresh()->rolOperativo());
+        $this->assertDatabaseHas('sistema_permisos_rol', $regla);
+        $this->assertDatabaseHas('sistema_permisos_usuario', $excepcion);
+        $this->assertFalse(app(Permisos::class)->permite($usuario->fresh(), 'bodegas.consultar'));
+        $evento = DB::table('sistema_auditoria')->where('accion', 'renombrar_rol')->sole();
+        $this->assertSame($this->super->id, $evento->actor_id);
+        $this->assertSame((string) $rol->id, $evento->registro);
+        $this->assertSame(['nombre' => 'Entrega'], json_decode($evento->antes, true));
+        $this->assertSame(['nombre' => 'Despacho regional'], json_decode($evento->despues, true));
+        $this->get(route('sistema.seguridad', ['vista' => 'cuentas']))->assertOk()->assertSee('Despacho regional');
+        $this->get(route('admin.usuarios.index', ['role_id' => $rol->id]))->assertOk()->assertSee('Despacho regional');
+        $this->get(route('sistema.rol', $rol))->assertOk()->assertSee('Rol · Despacho regional');
+
+        // El formulario de permisos abierto antes del cambio ya no reenvía el nombre anterior.
+        $this->put(route('sistema.rol.actualizar', $rol), ['activo' => true, 'current_password' => 'password'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('Despacho regional', $rol->fresh()->nombre);
+        $this->from(route('sistema.rol', $rol))->put(route('sistema.rol.actualizar', $rol), [
+            'activo' => true, 'formulario_rol' => 'permisos', 'current_password' => 'incorrecta',
+        ])->assertSessionHasErrors('current_password');
+        $this->get(route('sistema.rol', $rol))->assertOk()->assertSee('data-validacion-origen="permisos"', false);
+    }
+
+    public function test_renombrar_exige_superadministrador_clave_y_nombre_unico_sin_cambios_de_acceso(): void
+    {
+        $ruta = route('sistema.rol.renombrar', 2);
+        $datos = ['nombre' => 'Despacho', 'current_password' => 'password'];
+        $this->actingAs($this->admin)->patchJson($ruta, $datos)->assertForbidden();
+        $this->actingAs($this->operador)->patchJson($ruta, $datos)->assertForbidden();
+        $this->superadministrador();
+        $this->patchJson($ruta, ['current_password' => 'incorrecta'] + $datos)
+            ->assertUnprocessable()->assertJsonValidationErrors('current_password');
+        $this->patchJson($ruta, $datos + ['ambito_operativo' => 1, 'activo' => false, 'reglas' => ['sistema.parametros' => 'permitir']])
+            ->assertUnprocessable()->assertJsonValidationErrors(['ambito_operativo', 'activo', 'reglas']);
+        $inactivo = Role::create(['nombre' => 'Inventario Norte', 'ambito_operativo' => 2, 'activo' => false]);
+        foreach (['  ', str_repeat('x', 51), ' adminiStrador ', 'INVENTARIO   NORTE', 'Super Administrador', '<b>Jefe</b>'] as $nombre) {
+            $this->patchJson($ruta, compact('nombre') + $datos)->assertUnprocessable()->assertJsonValidationErrors('nombre');
+        }
+        $this->putJson(route('sistema.rol.actualizar', 2), ['nombre' => 'Superadmin', 'activo' => true] + $datos)
+            ->assertUnprocessable()->assertJsonValidationErrors('nombre');
+        $this->postJson(route('sistema.rol.crear'), ['nombre' => 'inventario norte', 'ambito_operativo' => 2] + $datos)
+            ->assertUnprocessable()->assertJsonValidationErrors('nombre');
+        $this->assertDatabaseHas('roles', ['id' => 2, 'nombre' => 'Operador', 'activo' => true]);
+        $this->assertDatabaseMissing('sistema_auditoria', ['accion' => 'renombrar_rol']);
+        $this->patch(route('sistema.rol.renombrar', $inactivo), $datos)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('roles', ['id' => $inactivo->id, 'nombre' => 'Despacho', 'activo' => false]);
+    }
+
     public function test_duplicar_rol_y_precedencia_de_permisos_individuales_restringidos_por_ambito(): void
     {
         $this->superadministrador();

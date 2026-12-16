@@ -48,6 +48,7 @@ Route::name('sistema.')->middleware(['auth', 'auto.logout'])->group(function () 
             Route::middleware('throttle:20,1')->group(function () {
                 Route::post('roles', 'crearRol')->name('rol.crear');
                 Route::post('cuentas', 'crearCuentaAdministrativa')->name('usuario.crear');
+                Route::patch('roles/{rol}/nombre', 'renombrarRol')->name('rol.renombrar');
                 Route::put('roles/{rol}', 'actualizarRol')->name('rol.actualizar');
                 Route::put('cuentas/{usuario}/reglas', 'permisosUsuario')->name('usuario.permisos');
                 Route::put('cuentas/{usuario}/relaciones', 'relacionesUsuario')->name('usuario.relaciones');

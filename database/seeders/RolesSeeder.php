@@ -15,12 +15,12 @@ class RolesSeeder extends Seeder
                 throw new RuntimeException('Completa las migraciones de configuración antes de inicializar los roles.');
             }
             $roles = DB::table('roles')->lockForUpdate()->get()->keyBy('id');
+            $enUso = DB::table('users')->exists();
             foreach ([1 => 'Administrador', 2 => 'Encargado', 3 => 'Supervisor', 4 => 'Consultas'] as $id => $nombre) {
                 if ($roles->has($id)) {
-                    if ($roles[$id]->nombre !== $nombre || ! $roles[$id]->activo) {
-                        throw new RuntimeException("El rol base $id está personalizado o inactivo. Revisa su configuración.");
+                    if (! $enUso && ! $roles[$id]->activo) {
+                        throw new RuntimeException("El rol base $id está inactivo. Revisa su configuración.");
                     }
-
                     continue;
                 }
                 if (DB::table('roles')->where('nombre', $nombre)->exists()) {
@@ -29,19 +29,20 @@ class RolesSeeder extends Seeder
                 DB::table('roles')->insert(compact('id', 'nombre'));
             }
 
-            // M60 pudo asignar un ID mayor que 5 en instalaciones actualizadas.
-            $rol = $roles->first(fn ($rol) => $rol->id > 4 && $rol->ambito_operativo == 5
-                && in_array($rol->nombre, ['Coordinador', 'Coordinador de requerimientos'], true));
-            if (! $rol || ! $rol->activo) {
-                throw new RuntimeException('Verifica el rol de coordinación creado por la migración del flujo operativo.');
-            }
-            // No restaurar concesiones retiradas por Administración en una instalación en uso.
-            if (DB::table('users')->exists()) {
+            if ($enUso) {
                 return;
             }
-            if ($roles->count() === 1 && ! DB::table('sistema_ajustes')->whereIn('clave', ['general', 'asistente_inicial'])->exists()) {
-                $this->neutralizarMotivoInicial();
+            // M60 puede asignar un ID mayor que 5. El nombre es editable.
+            $rol = $roles->first(fn ($rol) => $rol->id > 4 && (int) $rol->ambito_operativo === 5 && $rol->activo);
+            if (! $rol) {
+                throw new RuntimeException('Verifica el rol de coordinación creado por la migración del flujo operativo.');
             }
+            // Solo el arranque limpio tiene un único rol antes de insertar los cuatro base.
+            // No asignar permisos por coincidencia de ámbito a un rol personalizado.
+            if ($roles->count() !== 1 || DB::table('sistema_ajustes')->whereIn('clave', ['general', 'asistente_inicial'])->exists()) {
+                return;
+            }
+            $this->neutralizarMotivoInicial();
             foreach (['panel.consultar', 'flujo.inspecciones', 'flujo.consolidados', 'flujo.revisar'] as $permiso) {
                 $clave = ['role_id' => $rol->id, 'permiso' => $permiso];
                 if (! DB::table('sistema_permisos_rol')->where($clave)->exists()) {

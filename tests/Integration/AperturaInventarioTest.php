@@ -98,6 +98,35 @@ class AperturaInventarioTest extends TestCase
         $this->assertDatabaseCount('sistema_auditoria', 1);
     }
 
+    public function test_la_inicializacion_conserva_nombres_personalizados_y_permisos_en_mariadb(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(AdminSeeder::class);
+        $admin = User::sole();
+        DB::table('sistema_superadministradores')->insert(['user_id' => $admin->id, 'activo' => true]);
+        $this->actingAs($admin);
+        $coordinacion = DB::table('roles')->where('ambito_operativo', 5)->sole();
+        $regla = ['role_id' => $coordinacion->id, 'permiso' => 'flujo.revisar'];
+        DB::table('sistema_permisos_rol')->where($regla)->update(['permitido' => false]);
+        $nombres = [1 => 'Dirección', 2 => 'Almacén', 3 => 'Inspección', 4 => 'Personal', $coordinacion->id => 'Revisión'];
+        foreach ($nombres as $id => $nombre) {
+            $this->patch(route('sistema.rol.renombrar', $id), ['nombre' => $nombre, 'current_password' => $this->clave])
+                ->assertSessionHasNoErrors()->assertRedirect(route('sistema.rol', $id));
+        }
+        $this->patchJson(route('sistema.rol.renombrar', 2), ['nombre' => 'DIRECCIÓN', 'current_password' => $this->clave])
+            ->assertUnprocessable()->assertJsonValidationErrors('nombre');
+
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(AdminSeeder::class);
+        $this->assertSame($nombres, DB::table('roles')->orderBy('id')->pluck('nombre', 'id')->all());
+        $this->assertDatabaseHas('sistema_permisos_rol', $regla + ['permitido' => false]);
+        $this->assertDatabaseHas('roles', ['id' => $coordinacion->id, 'ambito_operativo' => 5]);
+        $this->assertSame(1, $admin->fresh()->rolOperativo());
+        $this->assertDatabaseCount('users', 1);
+        $this->assertDatabaseCount('sistema_superadministradores', 1);
+        $this->assertSame(5, DB::table('sistema_auditoria')->where('accion', 'renombrar_rol')->count());
+    }
+
     public function test_comando_exige_identidad_y_solo_aplica_con_huella(): void
     {
         $this->preparar();

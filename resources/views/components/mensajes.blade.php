@@ -16,7 +16,13 @@
 @endforeach
 
 @if($errors->any())
-    @php($formularioError = request()->routeIs('sistema.usuario') ? old('formulario_cuenta') : null)
+    @php
+        $formularioError = match (request()->route()?->getName()) {
+            'sistema.usuario' => old('formulario_cuenta'),
+            'sistema.rol' => old('formulario_rol'),
+            default => null,
+        };
+    @endphp
     <section role="alert" tabindex="-1" aria-labelledby="titulo-errores" class="ui-alert-error" data-resumen-validacion
              @if(is_string($formularioError)) data-validacion-origen="{{ $formularioError }}" @endif>
         <h2 id="titulo-errores" class="text-base font-bold text-rose-900">Revisa estos datos y vuelve a intentarlo</h2>
