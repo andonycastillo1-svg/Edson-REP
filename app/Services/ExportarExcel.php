@@ -158,7 +158,7 @@ class ExportarExcel
             .'<Relationship Id="libro" Type="'.self::REL.'/officeDocument" Target="xl/workbook.xml"/>'
             .'<Relationship Id="propiedades" Type="'.self::REL.'/extended-properties" Target="docProps/app.xml"/>'
             .'</Relationships>');
-        $empresa = htmlspecialchars(app(IdentidadEmpresa::class)->valor('empresa'), ENT_XML1 | ENT_SUBSTITUTE | ENT_DISALLOWED, 'UTF-8');
+        $empresa = htmlspecialchars(app(IdentidadEmpresa::class)->marca(), ENT_XML1 | ENT_SUBSTITUTE | ENT_DISALLOWED, 'UTF-8');
         $zip->addFromString('docProps/app.xml', '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
             .'<Company>'.$empresa.'</Company></Properties>');
         $zip->addFromString('xl/_rels/workbook.xml.rels', '<Relationships xmlns="'.self::REL_PAQUETE.'">'.$relaciones.'</Relationships>');

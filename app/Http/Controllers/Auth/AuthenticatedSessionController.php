@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Sistema\AsistenteController;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Sistema\Permisos;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -27,6 +29,11 @@ class AuthenticatedSessionController extends Controller
         $request->authenticate();
 
         $request->session()->regenerate();
+
+        if (app(Permisos::class)->esSuperadministrador($request->user())
+            && app(AsistenteController::class)->solicitarEmpresa()) {
+            return redirect()->route('sistema.asistente');
+        }
 
         return redirect()->intended(route('dashboard', absolute: false));
     }

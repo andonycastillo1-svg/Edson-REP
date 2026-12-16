@@ -3,6 +3,7 @@
 namespace App\Sistema;
 
 use App\Services\BodegaAccessService;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -10,7 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 class IdentidadEmpresa
 {
-    public const EMPRESA_ANTERIOR = 'Grupo NetSolutions';
+    public const NOMBRE = 'Edson-REP';
 
     public const CAMPOS = [
         'nombre' => 'Nombre del sistema',
@@ -51,9 +52,11 @@ class IdentidadEmpresa
             ...array_keys(self::CAMPOS), 'logo',
         ]), fn ($valor) => filled($valor));
 
+        $nombre = config('app.name');
+
         return $datos + [
-            'empresa' => config('app.empresa') ?: self::EMPRESA_ANTERIOR,
-            'nombre' => 'Sistema de Inventario',
+            'empresa' => config('app.empresa') ?: null,
+            'nombre' => $nombre && $nombre !== 'Laravel' ? $nombre : self::NOMBRE,
             'moneda' => 'GTQ',
             'zona_horaria' => config('app.timezone'),
         ];
@@ -62,6 +65,16 @@ class IdentidadEmpresa
     public function valor(string $campo): ?string
     {
         return $this->datos()[$campo] ?? null;
+    }
+
+    public function marca(): string
+    {
+        return self::nombreVisible($this->datos());
+    }
+
+    public static function nombreVisible(array $datos): string
+    {
+        return $datos['empresa'] ?? $datos['razon_social'] ?? $datos['nombre'] ?? self::NOMBRE;
     }
 
     public function simboloMoneda(): string
@@ -89,16 +102,30 @@ class IdentidadEmpresa
         }
     }
 
-    public static function logoUri(?string $ruta): ?string
+    public function logoWeb(bool $configurable = true): string
+    {
+        return $configurable && self::discoLogo($this->valor('logo')) ? route('sistema.logo') : asset('img/logo.png?v=2');
+    }
+
+    private static function discoLogo(?string $ruta): ?FilesystemAdapter
     {
         if (!$ruta || !str_starts_with($ruta, 'sistema-identidad/')) {
             return null;
         }
-        $disco = Storage::disk('documentos');
-        if (!$disco->exists($ruta)) {
-            $disco = Storage::disk('public');
+        foreach (['documentos', 'public'] as $nombre) {
+            $disco = Storage::disk($nombre);
+            if ($disco->exists($ruta)) {
+                return $disco;
+            }
         }
-        if (!$disco->exists($ruta)) {
+
+        return null;
+    }
+
+    public static function logoUri(?string $ruta): ?string
+    {
+        $disco = self::discoLogo($ruta);
+        if (!$disco) {
             return null;
         }
 

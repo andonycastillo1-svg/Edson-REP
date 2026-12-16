@@ -44,6 +44,14 @@ class AsistenteController extends Controller
             && !app(BodegaAccessService::class)->tieneHistorialOperativo() && !Inspeccion::exists() && !Consolidado::exists();
     }
 
+    public function solicitarEmpresa(): bool
+    {
+        $general = $this->ajustes->general();
+
+        return blank($general['empresa'] ?? null) && blank($general['razon_social'] ?? null)
+            && blank($general['logo'] ?? null) && $this->disponible();
+    }
+
     private function estado(): array
     {
         abort_unless($this->disponible(), 404);

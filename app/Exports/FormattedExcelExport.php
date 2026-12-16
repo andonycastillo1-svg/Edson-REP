@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Sistema\IdentidadEmpresa;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -60,7 +61,7 @@ abstract class FormattedExcelExport extends DefaultValueBinder implements FromAr
             ->implode(' | ');
 
         return [
-            [config('app.name', 'Sistema de Bodegas')],
+            [app(IdentidadEmpresa::class)->marca()],
             [$this->title],
             ['Fecha de generación', now()->format('d/m/Y H:i')],
             ['Usuario', $this->generatedBy],
