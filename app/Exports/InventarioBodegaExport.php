@@ -28,7 +28,7 @@ class InventarioBodegaExport extends FormattedExcelExport
             'Bodega',
             'Cantidad',
             'Vida útil (meses)',
-            'Costo unitario',
+            'Costo unitario (última compra recibida)',
             'Costo total',
             'Última actualización',
             ...($this->personalizados['campos'] ?? collect())->pluck('etiqueta')->all(),
@@ -45,8 +45,8 @@ class InventarioBodegaExport extends FormattedExcelExport
             $this->bodega,
             (int) $item->cantidad,
             $item->vida_util_meses !== null ? (int) $item->vida_util_meses : null,
-            (float) $item->costo_unitario,
-            (float) $item->costo_total,
+            $item->costo_unitario !== null ? (float) $item->costo_unitario : null,
+            $item->costo_total !== null ? (float) $item->costo_total : null,
             $item->updated_at ? Date::dateTimeToExcel(new \DateTime($item->updated_at)) : null,
             ...($this->personalizados['campos'] ?? collect())->map(
                 fn ($campo) => $this->personalizados['valoresPresentados']->get($item->producto_codigo)?->get($campo->id, '') ?? ''

@@ -132,3 +132,15 @@ confirmarEnParalelo($paraLegado, [
 ]);
 
 echo "MySQL verificó cortes simultáneos y compatibilidad concurrente con el consolidado directo.\n";
+
+$coordinacion = app(\App\Services\RegionesCoordinacion::class);
+$procesos = DB::table('procesos_inspeccion')->where('activo', true)->orderBy('id')->limit(2)->pluck('id');
+$regiones[0]->coordinadoresAdicionales()->attach($regiones[1]->coordinador_id);
+$coordinacion->configurarProceso($regiones[0]->id, $procesos[0], $regiones[1]->coordinador_id);
+DB::transaction(function () use ($coordinacion, $regiones, $procesos) {
+    comprobar($coordinacion->paraProceso($regiones[0]->id, $procesos[0])->id === $regiones[1]->coordinador_id,
+        'El proceso configurado debe llegar al coordinador adicional.');
+    comprobar($coordinacion->paraProceso($regiones[0]->id, $procesos[1])->id === $regiones[0]->coordinador_id,
+        'Los demás procesos deben llegar al principal.');
+});
+echo "MariaDB/MySQL: coordinación por proceso y respaldo principal verificados.\n";

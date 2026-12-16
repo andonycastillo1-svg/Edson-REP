@@ -53,7 +53,16 @@ class CompraController extends Controller
         $campos = app(ConsultaCampos::class);
         $campos->filtrar($consulta, $request, 'compras', 'c.id');
         $busqueda = $datos['buscar'] ?? null;
-        $campos->buscar($consulta, $busqueda, ['c.id', 'c.fecha_compra', 'c.no_factura', 'c.no_pedido', 'p.nombre', 'c.proyecto', 'c.total_factura']);
+        if (filled($busqueda)) {
+            $consulta->where(function ($grupo) use ($campos, $busqueda) {
+                $campos->buscar($grupo, $busqueda, ['c.id', 'c.fecha_compra', 'c.no_factura', 'c.no_pedido', 'p.nombre', 'c.proyecto', 'c.total_factura']);
+                $grupo->orWhereExists(function ($lineas) use ($campos, $busqueda) {
+                    $lineas->selectRaw('1')->from('compra_detalles as linea')->join('productos as prod', 'prod.codigo', '=', 'linea.producto_codigo')
+                        ->whereColumn('linea.compra_id', 'c.id');
+                    $campos->buscar($lineas, $busqueda, ['prod.codigo', 'prod.nombre']);
+                });
+            });
+        }
         if ($request->boolean('xlsx')) {
             return app(ExportacionesOperativas::class)->compras($consulta);
         }
@@ -65,6 +74,9 @@ class CompraController extends Controller
         $compras = $consulta->orderByDesc('c.id')->paginate((int) ($datos['por_pagina'] ?? 10))->withQueryString();
         $tablaCampos = app(Presentacion::class)->operativa('compras', $request->user(), $compras->pluck('id'));
 
+        if (!app(Permisos::class)->ruta($request->user(), $this->rutaPrefijo().'.compras.create')) {
+            return view('admin.compras.index', compact('compras', 'pendientesProveedor', 'tablaCampos'));
+        }
         $proveedores = DB::table('proveedores')->orderBy('nombre')->get();
 
         $productos = DB::table('productos')
@@ -617,7 +629,7 @@ class CompraController extends Controller
 
     private function registrarCompraCompleta(int $compra): void
     {
-        if (!DB::table('compra_detalles')->where('compra_id', $compra)->whereColumn('cantidad_recibida', '<', 'cantidad')->exists()) {
+        if (!DB::table('compra_detalles')->where('compra_id', $compra)->whereColumn('cantidad_recibida', '<', 'cantidad')->lockForUpdate()->first(['id'])) {
             app(Auditoria::class)->registrar('compras', 'recepcion_completa', $compra, ['estado' => 'recepcion_pendiente'],
                 ['estado' => 'recibida']);
         }

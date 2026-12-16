@@ -75,6 +75,65 @@ class FlujoOperativoTest extends TestCase
         ]);
     }
 
+    public function test_coordinacion_por_proceso_historial_respaldo_y_aprobacion_unica(): void
+    {
+        config(['flujo.coordinacion_directa' => true]);
+        $ruta = route('flujo.catalogos.coordinacion');
+        $datos = $this->datosInspeccion();
+        $regla = ['region_id' => $this->norte->id, 'proceso_id' => $datos['proceso_id'], 'coordinador_id' => $this->ajeno->id];
+        $this->actingAs($this->supervisor)->postJson($ruta, $regla)->assertForbidden();
+        $this->actingAs($this->admin)->postJson($ruta, $regla)->assertJsonValidationErrors('coordinador_id');
+        $this->norte->coordinadoresAdicionales()->attach($this->ajeno);
+        $this->post($ruta, $regla)->assertSessionHasNoErrors();
+        $this->get(route('flujo.catalogos'))->assertOk()->assertSee('Coordinación por región y proceso');
+        $captura = route('flujo.inspecciones.store');
+        $this->actingAs($this->supervisor)->post($captura, $datos + ['coordinador_id' => $this->coordinador->id])->assertSessionHasNoErrors();
+        $primero = Consolidado::sole();
+        $this->assertSame($this->ajeno->id, $primero->coordinador_id);
+        $this->assertSame($this->ajeno->id, Inspeccion::sole()->coordinador_id);
+        $otro = DB::table('procesos_inspeccion')->where('id', '!=', $datos['proceso_id'])->value('id');
+        $this->post($captura, ['proceso_id' => $otro] + $this->datosInspeccion())->assertSessionHasNoErrors();
+        $this->assertSame($this->coordinador->id, Consolidado::latest('id')->first()->coordinador_id);
+        $this->actingAs($this->admin)->post($ruta, ['coordinador_id' => 'principal'] + $regla)->assertSessionHasNoErrors();
+        $this->actingAs($this->supervisor)->post($captura, $this->datosInspeccion())->assertSessionHasNoErrors();
+        $this->assertSame($this->coordinador->id, Inspeccion::latest('id')->first()->coordinador_id);
+        $this->assertSame($this->ajeno->id, $primero->fresh()->coordinador_id);
+        $this->assertSame(2, DB::table('sistema_auditoria')->where('accion', 'coordinacion_proceso')->count());
+        $aprobar = route('flujo.consolidados.transicion', [$primero, 'aprobar']);
+        $version = ['version' => $primero->eventos()->max('id')];
+        $this->actingAs($this->coordinador)->postJson($aprobar, $version)->assertNotFound();
+        $this->actingAs($this->ajeno)->post($aprobar, $version)->assertSessionHasNoErrors();
+        $this->postJson($aprobar, $version)->assertUnprocessable();
+        $this->assertSame(1, $primero->eventos()->where('accion', 'aprobar')->count());
+        $this->norte->coordinador()->dissociate()->save();
+        $this->actingAs($this->supervisor)->postJson($captura, $this->datosInspeccion())->assertJsonValidationErrors('region_id');
+        $this->assertDatabaseCount('inspecciones', 3);
+        $this->get(route('flujo.inspecciones.index', ['q' => 'Arnés', 'coordinador' => $this->ajeno->id]))
+            ->assertOk()->assertViewHas('inspecciones', fn ($p) => $p->total() === 1);
+    }
+
+    public function test_corte_separa_responsables_de_una_region_y_bloquea_regla_revocada(): void
+    {
+        $this->norte->coordinadoresAdicionales()->attach($this->ajeno);
+        $datos = $this->datosInspeccion();
+        $this->actingAs($this->admin)->post(route('flujo.catalogos.coordinacion'), [
+            'region_id' => $this->norte->id, 'proceso_id' => $datos['proceso_id'], 'coordinador_id' => $this->ajeno->id,
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($this->supervisor)->post(route('flujo.inspecciones.store'), $datos)->assertSessionHasNoErrors();
+        $otro = DB::table('procesos_inspeccion')->where('id', '!=', $datos['proceso_id'])->value('id');
+        $this->post(route('flujo.inspecciones.store'), ['proceso_id' => $otro] + $this->datosInspeccion())->assertSessionHasNoErrors();
+        $corte = \App\Models\CorteRequerimiento::create(['nombre' => 'Corte mixto', 'operador_id' => $this->central->id,
+            'desde' => today(), 'hasta' => today()]);
+        $corte->inspecciones()->attach(Inspeccion::pluck('id'), ['anterior' => false]);
+        $resumen = app(\App\Services\CortesRequerimientos::class)->vistaPrevia($corte);
+        $this->assertCount(2, $resumen['grupos']);
+        $this->assertEmpty($resumen['opciones']);
+        $this->actingAs($this->central)->post(route('flujo.cortes.confirmar', $corte), ['firma' => $resumen['firma']])->assertSessionHasNoErrors();
+        $this->assertEqualsCanonicalizing([$this->coordinador->id, $this->ajeno->id], $corte->consolidados()->pluck('coordinador_id')->all());
+        DB::table('sistema_permisos_usuario')->insert(['user_id' => $this->ajeno->id, 'permiso' => 'flujo.revisar', 'permitido' => false]);
+        $this->actingAs($this->supervisor)->postJson(route('flujo.inspecciones.store'), $this->datosInspeccion())->assertJsonValidationErrors('region_id');
+    }
+
     public function test_catalogos_y_usuarios_asocian_coordinacion_sin_cambiar_almacenista(): void
     {
         $this->actingAs($this->admin)->get(route('flujo.catalogos'))->assertOk()->assertSee('Robo injustificado')->assertDontSee('Máximo por inspección');
@@ -269,6 +328,150 @@ class FlujoOperativoTest extends TestCase
         $this->assertDatabaseCount('inventarios', 0);
     }
 
+    public function test_salida_entre_pedido_e_ingreso_no_reabre_el_pendiente_ni_duplica_la_compra(): void
+    {
+        $fila = $this->operacionAprobada(3, 0);
+        $this->permisosNuevos($this->central, ['compras.recibir']);
+        $this->actingAs($this->central->fresh());
+        $pedido = $this->datosCompra('QA-TRANSITO', ['P-001'], [2], [
+            'recibida' => [0], 'recepcion_estimada' => [today()->addDay()->toDateString()],
+            'consolidados' => [$fila->id], 'distribucion' => [$fila->id => [bin2hex('P-001') => 2]],
+        ]);
+        $this->post(route('operador.compras.store'), $pedido)->assertSessionHasNoErrors();
+        $this->stock('P-001', 1, 18);
+        $this->post(route('operador.asignaciones.store'), ['solicitud_id' => (string) Str::uuid(),
+            'colaborador_codigo' => 'COL-001', 'consolidado_id' => $fila->id,
+            'items' => [['producto_codigo' => 'P-001', 'bodega_id' => $this->bodega->id]]])->assertSessionHasNoErrors();
+        $detalle = DB::table('compra_detalles')->sole();
+        $plan = app(\App\Services\PlanCompras::class);
+        foreach ([1, 2] as $recibidas) {
+            $this->post(route('operador.compras.recibir', $detalle->compra_id), [
+                'solicitud_id' => (string) Str::uuid(), 'detalle_id' => $detalle->id, 'cantidad' => 1,
+                'recibida_en' => now()->toDateTimeString(),
+            ])->assertSessionHasNoErrors();
+            $avance = $plan->avance(collect([$fila]))->sole();
+            $this->assertSame(1, $avance['stock_previo']);
+            $this->assertSame(0, $avance['pendiente']);
+            $this->assertSame($recibidas, $avance['recibida']);
+        }
+        $this->assertSame(2, $this->saldo('P-001'));
+    }
+
+    public function test_compra_sin_vinculo_es_solo_referencia_en_expediente_y_excel(): void
+    {
+        $this->actingAs($this->central);
+        $antes = today()->subDays(3);
+        $this->post(route('operador.compras.store'), $this->datosCompra('QA-ANTERIOR', ['P-001'], [2], [
+            'fecha_compra' => $antes->toDateString(), 'fecha_ingreso' => $antes->toDateTimeString(),
+        ]))->assertSessionHasNoErrors();
+        $fila = AsignacionInventario::create(['colaborador_codigo' => 'COL-001', 'bodega_id' => $this->bodega->id,
+            'user_id' => $this->central->id, 'fecha' => today()->subDay(), 'producto_codigo' => 'P-001',
+            'cantidad_asignada' => 1, 'stock_tipo' => 'nuevo', 'estado' => 'Activa']);
+        $this->post(route('operador.compras.store'), $this->datosCompra('QA-NUEVA', ['P-001'], [1], [
+            'precio_unitario' => ['80.00'],
+        ]))->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->getJson(route('admin.colaboradores.detalle', 'COL-001'))->assertOk()
+            ->assertJsonPath('asignaciones.0.referencia_compra', 12)->assertJsonPath('asignaciones.0.total', null)
+            ->assertJsonPath('total_inventario', 0)->assertJsonPath('unidades_sin_costo', 1);
+        $archivo = $this->get(route('admin.colaboradores.ficha_tecnica', 'COL-001'))->assertOk();
+        $hoja = IOFactory::load($archivo->baseResponse->getFile()->getPathname())->getActiveSheet();
+        $this->assertSame('Por conciliar', $hoja->getCell('J8')->getValue());
+        $this->assertNull($hoja->getCell('K8')->getValue());
+        $this->assertStringContainsString('2 meses (catálogo actual)', $hoja->getCell('N8')->getValue());
+        $this->assertStringContainsString('Compra de referencia (sin cargo): 12.00', $hoja->getCell('S8')->getValue());
+        $this->assertNull($fila->fresh()->costo_unitario);
+    }
+
+    public function test_compra_solo_el_faltante_tras_salida_previa_y_separa_entrega_del_cierre(): void
+    {
+        $fila = $this->operacionAprobada(3, 0);
+        $this->permisosNuevos($this->central, ['flujo.seguimiento', 'flujo.indicadores', 'compras.recibir']);
+        $this->actingAs($this->central->fresh());
+        $plan = app(\App\Services\PlanCompras::class);
+        $avance = fn () => $plan->avance(collect([$fila->fresh()]));
+        $etapa = fn () => $plan->etapa($fila->fresh(), $avance(), collect());
+        $this->assertSame('planificar', $etapa());
+        $this->stock('P-001', 1, 18);
+        $salida = ['colaborador_codigo' => 'COL-001', 'consolidado_id' => $fila->id,
+            'items' => [['producto_codigo' => 'P-001', 'bodega_id' => $this->bodega->id]]];
+        $ruta = route('operador.asignaciones.store');
+        $this->post($ruta, $salida + ['solicitud_id' => (string) Str::uuid()])->assertSessionHasNoErrors();
+        $this->assertSame(2, $avance()->sole()['pendiente']);
+        $comprar = route('operador.compras.store');
+        $pedido = fn (int $cantidad) => $this->datosCompra('QA-RESTO', ['P-001'], [$cantidad], [
+            'recibida' => [1], 'recepcion_estimada' => [today()->addDay()->toDateString()],
+            'consolidados' => [$fila->id], 'distribucion' => [$fila->id => [bin2hex('P-001') => $cantidad]],
+        ]);
+        $this->postJson($comprar, $pedido(3))->assertJsonValidationErrors('distribucion');
+        $this->post($comprar, $pedido(2))->assertSessionHasNoErrors();
+        $this->assertSame('recibir', $etapa());
+        $this->assertSame(1, $avance()->sole()['pendiente_recepcion']);
+        $this->assertSame(0, $avance()->sole()['pendiente']);
+        $this->get(route('flujo.compras.index'))->assertOk()->assertViewHas('seleccion', fn ($c) => $c->isEmpty());
+        $this->get(route('flujo.compras.index', ['etapa' => 'recibir']))->assertOk()->assertSee($fila->nombre);
+        $detalle = DB::table('compra_detalles')->sole();
+        $this->post(route('operador.compras.recibir', $detalle->compra_id), [
+            'solicitud_id' => (string) Str::uuid(), 'detalle_id' => $detalle->id, 'cantidad' => 1,
+            'recibida_en' => now()->toDateTimeString(),
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('asignar', $etapa());
+        $this->assertSame(0, $avance()->sole()['pendiente']);
+        $this->assertSame(2, $this->saldo('P-001'));
+        $salida['items'][0]['cantidad_asignada'] = 2;
+        $this->post($ruta, $salida + ['solicitud_id' => (string) Str::uuid()])->assertSessionHasNoErrors();
+        $this->assertSame('entregado', $etapa());
+        $this->get(route('flujo.seguimiento.show', $fila))->assertOk()->assertViewHas('etapa', 'entregado');
+        $this->get(route('flujo.seguimiento.indicadores'))->assertViewHas('resumen', fn ($r) => $r['Entregado'] === 1);
+        $this->get(route('flujo.compras.index', ['etapa' => 'entregado']))->assertOk()->assertSee($fila->nombre)->assertDontSee('Registrar nueva compra');
+        $this->estado($fila, 'cerrar');
+        $this->assertSame('cerrado', $etapa());
+        $this->assertSame(0, $this->saldo('P-001'));
+        $this->assertDatabaseCount('asignacion_movimientos', 3);
+        $this->assertDatabaseCount('movimientos', 2);
+    }
+
+    public function test_paginacion_independiente_y_busqueda_global_de_colaboradores_inactivos(): void
+    {
+        for ($i = 1; $i <= 12; $i++) {
+            Colaborador::create(['codigo' => 'BAJA-'.$i, 'nombre' => sprintf('Anterior %02d', $i), 'puesto' => 'Técnico',
+                'estado' => 'Inactivo', 'region_id' => $this->norte->id]);
+        }
+        $url = route('admin.colaboradores.index');
+        $this->actingAs($this->admin)->get($url.'?q=Anterior&inactivos=2')->assertOk()
+            ->assertViewHas('inactivos', fn ($p) => $p->count() === 2 && str_contains($p->previousPageUrl(), 'q=Anterior')
+                && str_contains($p->previousPageUrl(), 'tab=inactivos'));
+        $this->get($url.'?q=BAJA-12')->assertOk()->assertSee('Anterior 12')->assertDontSee('Anterior 11')
+            ->assertViewHas('inactivos', fn ($p) => $p->currentPage() === 1 && $p->total() === 1);
+    }
+
+    public function test_busqueda_global_de_consolidados_inspecciones_y_compras_respeta_alcance_y_paginacion(): void
+    {
+        $primero = $this->operacionAprobada(2, 0);
+        $primero->update(['nombre' => 'Especial verificación']);
+        $origen = Inspeccion::sole();
+        for ($i = 0; $i < 32; $i++) {
+            $this->aprobado('Serie control '.$i, 1);
+            $copia = $origen->replicate();
+            $copia->solicitud_id = (string) Str::uuid();
+            $copia->puesto = 'Operación';
+            $copia->save();
+        }
+        $url = route('flujo.consolidados.index');
+        $this->actingAs($this->central)->get($url)->assertDontSee('Especial verificación');
+        $this->get($url.'?q=Especial&estado=aprobado')->assertOk()->assertSee('Especial verificación');
+        $this->get($url.'?q=Serie&estado=aprobado&page=2')->assertOk()->assertViewHas('consolidados',
+            fn ($p) => $p->count() === 2 && str_contains($p->previousPageUrl(), 'q=Serie') && str_contains($p->previousPageUrl(), 'estado=aprobado'));
+        $this->get(route('flujo.compras.index', ['q' => 'Especial']))->assertOk()
+            ->assertViewHas('seleccion', fn ($s) => $s->sole()->is($primero));
+        $this->actingAs($this->ajeno)->get($url.'?q=Especial')->assertOk()->assertDontSee('Especial verificación');
+        $this->actingAs($this->supervisor)->get(route('flujo.inspecciones.index', ['q' => 'Instalación']))
+            ->assertOk()->assertViewHas('inspecciones', fn ($p) => $p->total() === 1 && $p->first()->is($origen));
+        $this->actingAs($this->central)->post(route('operador.compras.store'), $this->datosCompra('QA-FILTRAR', ['P-001'], [2]))
+            ->assertSessionHasNoErrors();
+        $this->get(route('operador.compras.index', ['buscar' => 'Arnés']))->assertOk()->assertSee('QA-FILTRAR');
+        $this->get(route('operador.compras.index', ['buscar' => 'Casco']))->assertOk()->assertDontSee('QA-FILTRAR');
+    }
+
     public function test_plan_usa_saldo_central_constancia_privada_y_compra_existente_sin_duplicar(): void
     {
         $a = $this->aprobado('Consolidado A', 4);
@@ -454,6 +657,8 @@ class FlujoOperativoTest extends TestCase
         $this->assertDatabaseCount('movimientos', 2);
         $this->assertSame(10, $this->saldo('P-001'));
         $this->get(route('flujo.compras.index'))->assertOk()->assertDontSee('Pendiente de conciliación')
+            ->assertViewHas('seleccion', fn ($filas) => $filas->modelKeys() === [$b->id]);
+        $this->get(route('flujo.compras.index', ['etapa' => 'todas']))->assertOk()
             ->assertViewHas('lineas', fn ($filas) => $filas->sum('comprada') === 9);
     }
 
@@ -537,6 +742,9 @@ class FlujoOperativoTest extends TestCase
         $this->actingAs($this->regional)->post($url, $datos)->assertForbidden();
         $this->actingAs($this->central)->post($url, $datos)->assertSessionHasNoErrors();
         $this->assertSame($datos['propuestas'], $consolidado->fresh()->plan_compra);
+        $this->get(route('flujo.compras.index'))->assertOk()->assertViewHas('seleccion', fn ($s) => $s->isEmpty());
+        $this->get(route('flujo.compras.index', ['etapa' => 'inventario']))->assertOk()
+            ->assertViewHas('etapas', fn ($e) => $e[$consolidado->id] === 'inventario')->assertSee('Reposición de campo');
         $this->assertSame('aprobado', $consolidado->fresh()->estado);
         $this->assertSame(7, $this->saldo('P-001'));
         $this->assertDatabaseCount('constancias_gerencia', 0);
@@ -1340,7 +1548,7 @@ class FlujoOperativoTest extends TestCase
 
     public function test_compra_parcial_reintentos_recordatorios_y_saldo_del_proveedor(): void
     {
-        $this->permisosNuevos($this->central, ['compras.recibir', 'compras.programar']);
+        $this->permisosNuevos($this->central, ['compras.recibir', 'compras.programar', 'flujo.seguimiento', 'flujo.indicadores']);
         $a = $this->aprobado('Primer requerimiento', 2);
         $b = $this->aprobado('Segundo requerimiento', 3);
         $this->actingAs($this->central->fresh());
@@ -1361,6 +1569,8 @@ class FlujoOperativoTest extends TestCase
         $plan = app(\App\Services\PlanCompras::class);
         $this->assertSame(1, $plan->avance(collect([$a]))->sole()['recibida']);
         $this->assertSame(0, $plan->avance(collect([$b]))->sole()['recibida']);
+        $this->assertCount(0, $plan->recepcionesDe($b));
+        $this->assertSame(1, $plan->recepcionesDe($a)->sum('cantidad'));
         $this->assertFalse($plan->puedeCerrar($a));
         $this->artisan('compras:recordar-recepciones')->assertSuccessful();
         $this->artisan('compras:recordar-recepciones')->assertSuccessful();
@@ -1375,6 +1585,8 @@ class FlujoOperativoTest extends TestCase
         $this->assertSame(3, $this->saldo('P-001'));
         $this->assertSame(2, $plan->avance(collect([$a]))->sole()['recibida']);
         $this->assertSame(1, $plan->avance(collect([$b]))->sole()['recibida']);
+        $this->assertSame(1, $plan->recepcionesDe($b)->sole()->cantidad);
+        $this->assertSame(2, $plan->recepcionesDe($a)->sum('cantidad'));
         $this->assertTrue($plan->puedeCerrar($a));
         $this->assertFalse($plan->puedeCerrar($b));
         $this->postJson($ruta, [...$recepcion, 'solicitud_id' => (string) Str::uuid(), 'cantidad' => 3])
@@ -1382,6 +1594,12 @@ class FlujoOperativoTest extends TestCase
         $this->patch(route('operador.compras.programar', $compra->id), [
             'detalle_id' => $detalle->id, 'recepcion_estimada' => today()->subDay()->toDateString(), 'motivo' => 'Nueva fecha informada.',
         ])->assertSessionHasNoErrors();
+        foreach ([['Primer requerimiento', 0], ['Segundo requerimiento', 1], ['requerimiento', 1]] as [$q, $atrasos]) {
+            $this->get(route('flujo.seguimiento.indicadores', ['q' => $q]))->assertOk()
+                ->assertViewHas('resumen', fn ($r) => $r['Líneas de factura atrasadas'] === $atrasos);
+        }
+        $this->get(route('operador.compras.index', ['buscar' => 'Casco QA']))->assertOk()
+            ->assertViewHas('compras', fn ($p) => $p->total() === 1);
         $this->get(route('operador.compras.show', $compra->id))->assertOk()->assertSee('Atrasado')->assertSee('3 de 5 recibidas');
         $this->get(route('operador.compras.index', ['proveedor_pendiente' => 1]))->assertOk()->assertSee('Productos pendientes del proveedor');
         $this->artisan('compras:recordar-recepciones')->assertSuccessful();
@@ -1415,12 +1633,14 @@ class FlujoOperativoTest extends TestCase
         $asignaciones = AsignacionInventario::with('entrega')->get()->keyBy('colaborador_codigo');
         $this->assertSame(0, $this->saldo('P-001'));
         $this->assertNull($asignaciones['COL-001']->entrega->disponible_preparacion_en);
+        $this->get(route('flujo.seguimiento.show', $consolidado))->assertOk()->assertViewHas('etapa', 'despachar');
         $this->get(route('flujo.despachos.index'))->assertOk()->assertSee('Entregas preparadas en central');
         $envio = ['entregas' => $asignaciones->pluck('grupo_asignacion')->all(), 'bodega_destino_id' => $this->regional->bodega_id];
         $this->post(route('flujo.despachos.store'), $envio)->assertSessionHasNoErrors();
         $this->postJson(route('flujo.despachos.store'), $envio)->assertUnprocessable()->assertJsonValidationErrors('entregas');
         $despacho = \App\Models\DespachoRegional::with('lineas.asignacion')->sole();
         $this->assertCount(1, $this->regional->notifications()->get()->where('data.tipo', 'despacho_enviado'));
+        $this->get(route('flujo.seguimiento.show', $consolidado))->assertOk()->assertViewHas('etapa', 'entregar');
         $this->actingAs($this->ajeno)->get(route('flujo.despachos.show', $despacho))->assertForbidden();
         $this->actingAs($this->regional->fresh())->get(route('flujo.despachos.show', $despacho))->assertOk();
         $lineas = $despacho->lineas->keyBy('asignacion.colaborador_codigo');

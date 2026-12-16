@@ -163,4 +163,16 @@ comprobar($resultados->pluck('estado')->sort()->values()->all() === [302, 422], 
 comprobar(DB::table('compra_recepciones')->where('compra_detalle_id', $detalle->id)->count() === 1, 'La recepción debe crear un solo respaldo.');
 comprobar((int) DB::table('inventarios')->where('producto_codigo', $detalle->producto_codigo)->sum('cantidad') === 3, 'El saldo solo puede incluir la recepción ganadora.');
 
+$plan = app(\App\Services\PlanCompras::class);
+$filas = DB::transaction(function () use ($plan, $consolidadoRecepcion, $bodega) {
+    $lineas = $plan->avance($plan->aprobados([$consolidadoRecepcion->id], true), true);
+    $saldo = $plan->saldoCentral($lineas, $bodega->id, true);
+    comprobar($saldo->sum() === 3, 'La consulta bloqueada debe mostrar tres unidades físicas.');
+
+    return $lineas;
+});
+comprobar($filas->sole()['pendiente'] === 1 && $filas->sole()['pendiente_recepcion'] === 1,
+    'De cinco unidades se pidieron cuatro y se recibieron tres.');
+comprobar($plan->recepcionesDe($consolidadoRecepcion)->sum('cantidad') === 3, 'El historial debe conservar el ingreso parcial.');
+comprobar(Consolidado::whereKey($consolidadoRecepcion->id)->buscar('Equipo QA')->exists(), 'La búsqueda por producto debe alcanzar al consolidado.');
 echo "MySQL: las recepciones concurrentes bloquean la factura y aplican una única entrada verificable.\n";

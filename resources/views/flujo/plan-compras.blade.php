@@ -1,4 +1,5 @@
 @php
+    $etiquetas = \App\Services\PlanCompras::ETAPAS;
     $puedeVincularCompra = app(\App\Services\AccesoInventarioOperativo::class)->tiene(auth()->user(), 'compras.vincular');
     $prefijo = \App\Services\AccesoInventarioOperativo::prefijo(auth()->user());
     $porConsolidado = $lineas->groupBy('consolidado_id');
@@ -28,26 +29,50 @@
                 @endforeach
             </nav>
         </div>
+        <form method="GET" class="mb-3 flex flex-wrap items-end gap-2">
+            <input type="hidden" name="estado" value="{{ $estado }}">
+            <label class="ui-label grow">Buscar consolidado
+                <input class="ui-input mt-1" name="q" type="search" maxlength="150" placeholder="Nombre, producto o colaborador" value="{{ request('q') }}">
+            </label>
+            <label class="ui-label">Etapa operativa
+                <select class="ui-input mt-1" name="etapa">
+                    @foreach(['atencion' => 'Por planificar, comprar o conciliar', 'todas' => 'Todas las etapas'] + $etiquetas as $clave => $nombre)
+                        <option value="{{ $clave }}" @selected($etapa === $clave)>{{ $clave === 'conciliar' ? 'Por conciliar' : $nombre }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <button class="ui-btn-primary">Consultar</button>
+        </form>
+        <p class="mb-3 text-sm">El plan fija la cobertura por inventario. La entrega requiere confirmar la recepción del colaborador. El resumen usa la página actual o tu selección.</p>
         @if($disponibles->isEmpty())
             <p class="text-sm">No hay consolidados en este estado.</p>
         @else
             <details class="flujo-lectura" @if($seleccion->isEmpty() || request()->has('consolidados')) open @endif>
-                <summary>Cambiar selección <span class="ml-2 font-medium text-slate-600">{{ $seleccion->count() }} de {{ $disponibles->count() }} seleccionados</span></summary>
+                <summary>Cambiar selección <span class="ml-2 font-medium text-slate-600">{{ $seleccion->count() }} de {{ $disponibles->total() }} seleccionados</span></summary>
                 <form method="GET" class="space-y-3 p-4">
                     <input type="hidden" name="estado" value="{{ $estado }}">
+                    <input type="hidden" name="q" value="{{ request('q') }}">
+                    <input type="hidden" name="etapa" value="{{ $etapa }}">
+                    <input type="hidden" name="lista" value="{{ $disponibles->currentPage() }}">
+                    @foreach($seleccion->whereNotIn('id', $disponibles->pluck('id')) as $previa)
+                        <input type="hidden" name="consolidados[]" value="{{ $previa->id }}">
+                    @endforeach
                     <input type="hidden" name="seleccion_manual" value="1">
                     <fieldset class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                         <legend class="sr-only">Consolidados para el resumen</legend>
                         @foreach($disponibles as $fila)
                             <label class="flujo-eleccion">
                                 <input class="mt-1" type="checkbox" name="consolidados[]" value="{{ $fila->id }}" @checked($seleccion->contains('id', $fila->id))>
-                                <span class="min-w-0 break-words"><strong class="block text-slate-900">{{ $fila->nombre }}</strong>{{ $fila->coordinador?->name }}</span>
+                                <span class="min-w-0 break-words"><strong class="block text-slate-900">{{ $fila->nombre }}</strong>{{ $fila->coordinador?->name }}
+                                    <small class="block">{{ $etiquetas[$etapas[$fila->id]] }}</small></span>
                             </label>
                         @endforeach
                     </fieldset>
                     <button class="ui-btn-primary">Actualizar resumen</button>
+                    <a class="ui-btn-secondary" href="{{ request()->fullUrlWithoutQuery(['consolidados', 'seleccion_manual']) }}">Usar esta página</a>
                 </form>
             </details>
+            {{ $disponibles->links() }}
         @endif
     </x-sistema.panel>
 
@@ -106,24 +131,24 @@
                         $filas = $porConsolidado->get($consolidado->id, collect());
                         $vinculadas = $facturas->get($consolidado->id, collect());
                         $requiereConciliar = $vinculadas->contains('distribucion_confirmada_en', null);
-                        $cubierto = !$requiereConciliar && !$filas->contains(fn ($fila) => $fila['pendiente'] > 0 || $fila['pendiente_recepcion'] > 0 || $fila['sin_cobertura'] > 0);
+                        $cubierto = $filas->sum('aprobada') > 0 && !$requiereConciliar && !$filas->contains(fn ($fila) => $fila['pendiente'] > 0 || $fila['pendiente_recepcion'] > 0 || $fila['sin_cobertura'] > 0);
                     @endphp
                     <details class="flujo-lectura" @if($seleccion->count() === 1) open @endif>
                         <summary>{{ $consolidado->nombre }}
-                            @if($cubierto) <span class="ui-badge ui-badge-success ml-1">Requerimiento cubierto</span>
-                            @elseif($requiereConciliar) <span class="ui-badge ui-badge-warning ml-1">Por conciliar</span>
-                            @endif
+                            <span class="ui-badge {{ $cubierto ? 'ui-badge-success' : 'ui-badge-warning' }} ml-1">{{ $etiquetas[$etapas[$consolidado->id]] }}</span>
+                            @if($cubierto)<small>Requerimiento cubierto</small>@endif
                         </summary>
                         <div class="space-y-3 p-4">
                             <div class="ui-table-scroll" tabindex="0" role="region" aria-label="Cantidades de {{ $consolidado->nombre }}">
                                 <table class="ui-table min-w-[550px]">
-                                    <thead><tr><th>Producto</th><th>Aprobado</th><th>Stock del plan</th><th>Compra decidida</th><th>Comprado o pedido</th><th>Recibido</th><th>Pendiente del proveedor</th><th>Pendiente de compra</th></tr></thead>
+                                    <thead><tr><th>Producto</th><th>Aprobado</th><th>Stock del plan</th><th>Compra decidida</th><th>Comprado o pedido</th><th>Recibido</th><th>Pendiente del proveedor</th><th>Pendiente de compra</th><th>Asignado</th><th>Entregado</th></tr></thead>
                                     <tbody>
                                         @foreach($filas as $fila)
                                             <tr>
                                                 <th scope="row">{{ $fila['producto'] }} <span class="text-xs text-slate-600">{{ $fila['codigo'] }}</span></th>
                                                 <td>{{ $fila['aprobada'] }}</td><td>{{ $fila['considerada'] ?? '—' }}</td><td>{{ $fila['decidida'] ?? '—' }}</td>
                                                 <td>{{ $fila['comprada'] }}</td><td>{{ $fila['recibida'] }}</td><td>{{ $fila['pendiente_recepcion'] }}</td><td>{{ $bodega ? $fila['sugerida'] : '—' }}</td>
+                                                <td>{{ $fila['asignadas'] }}</td><td>{{ $fila['entregadas'] }}</td>
                                             </tr>
                                         @endforeach
                                     </tbody>
@@ -153,17 +178,19 @@
                     <p class="text-sm">Guarda el plan si quieres fijar el saldo que se usará y la compra total. Registra la autorización de Gerencia en la factura de compra.</p>
                     <div class="ui-table-scroll" tabindex="0" role="region" aria-label="Líneas del plan">
                         <table class="ui-table min-w-[530px]">
-                            <thead><tr><th>Consolidado y producto</th><th>Aprobado</th><th>Recibido</th><th>Stock central</th><th>Stock a usar</th><th>Compra total</th><th>Pendiente</th></tr></thead>
+                            <thead><tr><th>Consolidado y producto</th><th>Aprobado</th><th>Comprado o pedido</th><th>Stock central</th><th>Stock a usar</th><th>Compra total</th><th>Pendiente</th></tr></thead>
                             <tbody>
                                 @foreach($lineasPlan as $fila)
                                     @php($nombre = $seleccion->find($fila['consolidado_id'])->nombre)
-                                    <tr data-plan-linea data-plan-stock="{{ $fila['central'] }}" data-plan-recibido="{{ $fila['comprada'] }}">
-                                        <th scope="row">{{ $fila['producto'] }} · {{ $fila['codigo'] }}<span class="block text-xs text-slate-600">{{ $nombre }}</span></th>
+                                    <tr data-plan-linea data-plan-stock="{{ $fila['central'] + $fila['stock_previo'] }}" data-plan-recibido="{{ $fila['comprada'] }}">
+                                        <th scope="row">{{ $fila['producto'] }} · {{ $fila['codigo'] }}<span class="block text-xs text-slate-600">{{ $nombre }}</span>
+                                            @if($fila['stock_previo'])<small class="block">Ya asignado de inventario previo · {{ $fila['stock_previo'] }}</small>@endif
+                                        </th>
                                         <td>{{ $fila['aprobada'] }}</td><td>{{ $fila['comprada'] }}</td><td>{{ $fila['central'] }}</td>
                                         <td><input type="number" min="0" max="{{ $fila['aprobada'] - $fila['comprada'] }}" required class="ui-input w-24"
                                             data-plan-existencia aria-label="Stock a usar para {{ $fila['codigo'] }} en {{ $nombre }}" name="propuestas[{{ $fila['id'] }}][existencia]"
                                             value="{{ old('propuestas.'.$fila['id'].'.existencia', $fila['considerada_sugerida']) }}"></td>
-                                        <td><input type="number" min="{{ $fila['comprada'] }}" max="{{ $fila['aprobada'] }}" required class="ui-input w-24"
+                                        <td><input type="number" min="{{ $fila['comprada'] }}" max="{{ max($fila['comprada'], $fila['aprobada'] - $fila['stock_previo']) }}" required class="ui-input w-24"
                                             data-plan-compra aria-label="Compra total para {{ $fila['codigo'] }} en {{ $nombre }}" name="propuestas[{{ $fila['id'] }}][compra]"
                                             value="{{ old('propuestas.'.$fila['id'].'.compra', $fila['comprada'] + $fila['sugerida']) }}"></td>
                                         <td data-plan-pendiente>{{ $fila['sugerida'] }}</td>

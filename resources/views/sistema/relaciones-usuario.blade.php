@@ -57,7 +57,7 @@
         @if($usuario->rolOperativo() === 5)
             <fieldset>
                 <legend class="font-semibold">Responsabilidad adicional de coordinación</legend>
-                <p class="mb-2 text-sm">En regiones con varios responsables, el operador elegirá el coordinador al preparar el consolidado.</p>
+                <p class="mb-2 text-sm">Configura el responsable por proceso en Catálogos operativos. En los demás procesos se usa el principal.</p>
                 <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                     @foreach($regiones as $region)
                         <label class="flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm">

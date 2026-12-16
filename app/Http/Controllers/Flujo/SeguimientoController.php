@@ -36,12 +36,14 @@ class SeguimientoController extends Controller
             'almacenista_id' => ['nullable', 'integer'],
             'bodega_id' => ['nullable', 'integer'],
             'desde' => ['nullable', 'date_format:Y-m-d'],
-            'hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:desde'],
+            'hasta' => ['nullable', 'date_format:Y-m-d', ...($request->filled('desde') ? ['after_or_equal:desde'] : [])],
         ]);
         $visible = $this->seguimiento->visibles($usuario);
         $seleccion = $this->seguimiento->filtros(clone $visible, $filtros);
         $lista = $indicadores ? null : (clone $seleccion)->with('coordinador', 'inspecciones.region')
             ->latest('id')->paginate(20)->withQueryString();
+        $etapas = $lista ? $compras->etapas($lista->getCollection(), $compras->avance($lista->getCollection()),
+            $compras->facturas($lista->getCollection())) : collect();
         $resumen = $indicadores ? $this->indicadores($seleccion, $compras) : [];
 
         $ids = (clone $visible)->select('consolidados.id');
@@ -62,7 +64,7 @@ class SeguimientoController extends Controller
             'bodega_id' => ['Bodega', $bodegas],
         ];
 
-        return view('flujo.seguimiento.index', compact('lista', 'resumen', 'indicadores', 'filtros', 'opciones'));
+        return view('flujo.seguimiento.index', compact('lista', 'etapas', 'resumen', 'indicadores', 'filtros', 'opciones'));
     }
 
     public function show(Request $request, int $consolidado)
@@ -81,24 +83,33 @@ class SeguimientoController extends Controller
             'Despachos en tránsito' => 0, 'Entregas pendientes de preparación' => 0,
             'Hojas firmadas pendientes' => 0, 'Hojas firmadas vencidas' => 0,
         ];
+        $resultado += array_fill_keys(array_values(PlanCompras::ETAPAS), 0);
         $duraciones = [
             'Aprobación a compra' => ['total' => 0, 'n' => 0],
             'Pedido a recepción' => ['total' => 0, 'n' => 0],
             'Asignación a entrega' => ['total' => 0, 'n' => 0],
         ];
-        $despachos = $entregasVistas = $detallesVistos = [];
-        $seleccion->chunkById(100, function ($lote) use ($compras, &$resultado, &$duraciones, &$despachos, &$entregasVistas, &$detallesVistos) {
+        $despachos = $entregasVistas = $detallesVistos = $atrasadas = [];
+        $seleccion->chunkById(100, function ($lote) use ($compras, &$resultado, &$duraciones, &$despachos, &$entregasVistas, &$detallesVistos, &$atrasadas) {
             $lote->load(['participantes.necesidades.asignaciones.entrega.documentos', 'participantes.necesidades.asignaciones.despachoLinea.despacho']);
             $facturas = $compras->facturas($lote);
             $avance = $compras->avance($lote)->groupBy('consolidado_id');
             foreach ($lote as $fila) {
+                $etapa = $compras->etapa($fila, $avance->get($fila->id, collect()), $facturas->get($fila->id, collect()));
+                if ($etapa !== null) {
+                    $resultado[PlanCompras::ETAPAS[$etapa]]++;
+                }
                 $resultado['En coordinación'] += (int) in_array($fila->estado, ['enviado', 'revision', 'correccion'], true);
                 $resultado['Aprobados sin corte'] += (int) ($fila->estado === 'aprobado' && $fila->corte_id === null);
                 $asignadas = $fila->participantes->flatMap->necesidades->flatMap->asignaciones;
-                $porProducto = $asignadas->countBy('producto_codigo');
                 foreach ($avance->get($fila->id, collect()) as $linea) {
                     $resultado['Unidades pendientes del proveedor'] += $linea['pendiente_recepcion'];
-                    $resultado['Unidades recibidas pendientes de asignación'] += max(0, $linea['recibida'] - $porProducto->get($linea['codigo'], 0));
+                    foreach ($linea['detalles_atrasados'] as $detalle) {
+                        $atrasadas[$detalle] = true;
+                    }
+                    $resultado['Unidades recibidas pendientes de asignación'] += max(0, min(
+                        $linea['aprobada'] - $linea['asignadas'], $linea['recibida'] - ($linea['asignadas'] - $linea['stock_previo'])
+                    ));
                 }
                 if ($fila->aprobado_en && ($primera = $facturas->get($fila->id, collect())->sortBy('created_at')->first())?->created_at) {
                     $this->sumarDuracion($duraciones['Aprobación a compra'], $fila->aprobado_en, $primera->created_at);
@@ -126,7 +137,7 @@ class SeguimientoController extends Controller
             $lineas = DB::table('compra_detalle_consolidado as v')->join('consolidado_lineas as l', 'l.id', '=', 'v.consolidado_linea_id')
                 ->join('compra_detalles as d', 'd.id', '=', 'v.compra_detalle_id')->join('compras as c', 'c.id', '=', 'd.compra_id')
                 ->leftJoin('compra_recepciones as r', 'r.compra_detalle_id', '=', 'd.id')->whereIn('l.consolidado_id', $lote->modelKeys())
-                ->whereNotNull('d.cantidad_recibida')->get(['d.id', 'd.cantidad', 'd.cantidad_recibida', 'd.recepcion_estimada',
+                ->whereColumn('d.cantidad_recibida', 'd.cantidad')->get(['d.id',
                     'c.fecha_compra', 'c.fecha_pedido', 'r.recibida_en'])->groupBy('id');
             foreach ($lineas as $id => $recepciones) {
                 if (isset($detallesVistos[$id])) {
@@ -134,14 +145,12 @@ class SeguimientoController extends Controller
                 }
                 $detallesVistos[$id] = true;
                 $linea = $recepciones->first();
-                if ($linea->cantidad_recibida < $linea->cantidad && $linea->recepcion_estimada < today()->toDateString()) {
-                    $resultado['Líneas de factura atrasadas']++;
-                }
-                if ($linea->cantidad_recibida === $linea->cantidad && ($ultima = $recepciones->max('recibida_en'))) {
+                if ($ultima = $recepciones->max('recibida_en')) {
                     $this->sumarDuracion($duraciones['Pedido a recepción'], $linea->fecha_pedido ?? $linea->fecha_compra, $ultima);
                 }
             }
         });
+        $resultado['Líneas de factura atrasadas'] = count($atrasadas);
         $resultado['Despachos en tránsito'] = count($despachos);
         foreach ($duraciones as $etapa => $datos) {
             $resultado[$etapa] = $datos['n'] ? round($datos['total'] / $datos['n'] / 3600, 1).' h' : 'Sin datos';

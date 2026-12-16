@@ -41,8 +41,6 @@ class InventarioGeneralController extends Controller
             ->whereIn('i.stock_tipo', InventarioLifecycleService::CONDICIONES_DISPONIBLES)
             ->when($filtros['bodega'] ?? null, fn ($q, $id) => $q->where('i.bodega_id', $id))
             ->when($productoCodigo !== null, fn ($q) => $q->where('p.codigo', $productoCodigo))
-            ->when($busqueda !== '', fn ($q) => $q->where(fn ($campo) =>
-                $campo->where('p.codigo', 'like', '%'.$busqueda.'%')->orWhere('p.nombre', 'like', '%'.$busqueda.'%')))
             ->groupBy('p.codigo', 'p.nombre', 'b.id', 'b.nombre')
             ->select('p.codigo', 'p.nombre as producto', 'b.id as bodega_id', 'b.nombre as bodega')
             ->selectRaw("SUM(CASE WHEN i.stock_tipo = 'nuevo' THEN i.cantidad ELSE 0 END) AS nuevos")
@@ -50,6 +48,8 @@ class InventarioGeneralController extends Controller
             ->selectRaw('SUM(i.cantidad) AS total')
             ->havingRaw('SUM(i.cantidad) > 0')
             ->orderBy($orden, $direccion)->orderBy('p.codigo')->orderBy('b.id');
+
+        app(\App\Sistema\ConsultaCampos::class)->buscar($consulta, $busqueda, ['p.codigo', 'p.nombre', 'p.descripcion']);
 
         if ($request->routeIs('inventario-general.exportar')) {
             return Excel::download(new InventarioGeneralExport($consulta->get(), $usuario->name, [

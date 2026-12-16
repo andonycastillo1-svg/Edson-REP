@@ -12,6 +12,7 @@
             <div><dt class="font-bold">Fecha</dt><dd>{{ $inspeccion->fecha->format('d/m/Y') }}</dd></div>
             <div><dt class="font-bold">Región</dt><dd>{{ $inspeccion->region?->nombre }}</dd></div>
             <div><dt class="font-bold">Proceso</dt><dd>{{ $inspeccion->proceso_nombre ?? 'Histórica sin proceso' }}</dd></div>
+            <div><dt class="font-bold">Coordinación</dt><dd>{{ $inspeccion->consolidados->first()?->coordinador?->name ?? $inspeccion->coordinador?->name ?? 'Pendiente' }}</dd></div>
             <div><dt class="font-bold">Registrada por</dt><dd>{{ $inspeccion->supervisor?->name }}</dd></div>
             <div><dt class="font-bold">Puesto</dt><dd>{{ $inspeccion->puesto }}</dd></div>
             <div><dt class="font-bold">Estado</dt><dd>@include('flujo.estado', ['estado' => $inspeccion->consolidados->first()?->estado ?? 'recibido'])</dd></div>

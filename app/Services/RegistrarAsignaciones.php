@@ -87,6 +87,7 @@ class RegistrarAsignaciones
         if ($total < 1 || $total > self::MAX_UNIDADES) {
             throw ValidationException::withMessages(['items' => 'Registra hasta '.self::MAX_UNIDADES.' unidades por operación.']);
         }
+        $costoDeclarado = $items->count() === 1 ? ($data['costo_unitario'] ?? null) : null;
         $items = $items->flatMap(function ($item) {
             $cantidad = (int) ($item['cantidad_asignada'] ?? $item['cantidad'] ?? 1);
             if ($cantidad < 1 || $cantidad > self::MAX_UNIDADES || ($cantidad > 1 && filled($item['sustituir_asignacion_id'] ?? null))) {
@@ -161,7 +162,7 @@ class RegistrarAsignaciones
                 'bodega_id' => $item['bodega_id'],
                 'cantidad_asignada' => 1,
                 'fecha' => $entrega->salida_en->toDateString(),
-                'costo_unitario' => $data['costo_unitario'] ?? null,
+                'costo_unitario' => $costoDeclarado,
                 'aprobado_por' => $item['aprobado_por'] ?? $data['aprobado_por'] ?? null,
                 'medio_solicitud' => $medio,
                 'observaciones' => $item['observaciones'] ?? $data['observaciones'] ?? null,
@@ -190,7 +191,8 @@ class RegistrarAsignaciones
             app(Auditoria::class)->registrar('asignaciones', 'registrar', $asignacion->id, null,
                 ['bodega_id' => $asignacion->bodega_id, 'cantidad' => 1, 'stock_tipo' => $tipo,
                     'motivo_inventario_nuevo' => $motivoNuevo, 'motivo_asignacion' => $motivo?->codigo,
-                    'requerimiento_id' => $asignacion->requerimiento_id]);
+                    'requerimiento_id' => $asignacion->requerimiento_id, 'lote' => $asignacion->lote_operativo_id,
+                    'costo_unitario' => $asignacion->costo_unitario, 'meses' => $asignacion->vida_util_original_meses]);
 
             if ($anterior) {
                 $alertasReemplazo = $this->reemplazos->registrar($asignacion, collect([$anterior]), $motivo, $condicionAnterior !== null);

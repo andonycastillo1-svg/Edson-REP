@@ -12,6 +12,8 @@
                     <span class="block text-slate-600">{{ $fila->supervisor?->name }}</span>
                     @if($fila->consolidados_exists)
                         <span class="ui-badge ui-badge-warning">Ya consolidada. Desmarca esta inspección.</span>
+                    @elseif($responsable = $candidatos->firstWhere('id', $fila->coordinador_id))
+                        <span class="block text-slate-600">Coordina {{ $responsable->name }}</span>
                     @elseif($candidatos->count() > 1)
                         <span class="block text-slate-600">Coordinador por elegir</span>
                     @elseif($candidatos->isNotEmpty())

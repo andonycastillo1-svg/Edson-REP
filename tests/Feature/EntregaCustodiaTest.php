@@ -51,6 +51,60 @@ class EntregaCustodiaTest extends TestCase
         $this->actingAs($this->almacenista);
     }
 
+    #[DataProvider('modosInventario')]
+    public function test_costo_y_vida_por_origen_sobreviven_a_cambios_de_catalogo_y_historicos_incompletos(bool $unidades): void
+    {
+        config(['inventario.seguimiento_unidades' => $unidades]);
+        $producto = Producto::create(['codigo' => 'H-01', 'nombre' => 'Histórico de prueba']);
+        $stock = app(InventarioStockService::class);
+        DB::transaction(fn () => $stock->incrementar($this->regional->id, 'H-01', 1, 57.25));
+        $producto->update(['vida_util_meses' => 8]);
+        $datos = $this->datosSalida(['costo_unitario' => 0]);
+        $datos['items'][0]['producto_codigo'] = 'H-01';
+        $this->crearSalida($datos);
+        $fila = AsignacionInventario::sole();
+        $this->assertSame('57.25', $fila->costo_unitario);
+        $this->assertEquals(8, $fila->vida_util_original_meses);
+        $this->assertSame(240 * 86400, $fila->vida_util_disponible_segundos);
+        if ($unidades) {
+            $this->assertSame('57.25', $fila->periodos()->sole()->valor_referencia);
+        }
+        $producto->update(['vida_util_meses' => 12]);
+        DB::transaction(fn () => $stock->incrementar($this->regional->id, 'H-01', 1, 90));
+        $vida = app(\App\Services\AsignacionVidaUtilService::class);
+        $this->assertSame(180 * 86400, $vida->restante($fila, $fila->entrega->recibida_en->copy()->addDays(60)));
+        $this->assertSame(0, $vida->restante($fila, $fila->entrega->recibida_en->copy()->addDays(245)));
+        $this->assertNull($vida->restante($fila, $fila->entrega->recibida_en->copy()->subDay()));
+        $fila->update(['costo_unitario' => $unidades ? null : 0]);
+        $this->actingAs($this->rrhh)->getJson(route('rrhh.colaboradores.detalle', 'C01'))->assertOk()
+            ->assertJsonPath('asignaciones.0.costo_unitario', 57.25)->assertJsonPath('total_inventario', 57.25)
+            ->assertJsonPath('asignaciones.0.vida_util', '8 meses');
+        $this->get(route('rrhh.colaboradores.expediente', ['C01', 'seccion' => 'productos']))->assertOk()
+            ->assertSee('57.25')->assertSee('8 meses');
+        $this->assertSame($unidades ? null : '0.00', $fila->fresh()->costo_unitario);
+        $this->actingAs($this->almacenista)->get(route('operador.asignaciones.index', ['q' => 'Histórico']))
+            ->assertOk()->assertSee('Persona destinataria');
+    }
+
+    public function test_sin_evidencia_no_inventa_costo_ni_reinicia_vida_de_usado(): void
+    {
+        $fila = AsignacionInventario::create(['colaborador_codigo' => 'C01', 'bodega_id' => $this->regional->id,
+            'user_id' => $this->almacenista->id, 'fecha' => now(), 'producto_codigo' => 'P01', 'cantidad_asignada' => 1,
+            'stock_tipo' => 'usado', 'estado' => 'Activa']);
+        $this->actingAs($this->rrhh)->getJson(route('rrhh.colaboradores.detalle', 'C01'))->assertOk()
+            ->assertJsonPath('asignaciones.0.costo_unitario', null)->assertJsonPath('asignaciones.0.total', null)
+            ->assertJsonPath('asignaciones.0.vida_util', '2 meses (catálogo actual)');
+        $this->get(route('rrhh.colaboradores.expediente', ['C01', 'seccion' => 'productos']))->assertOk()->assertSee('Por conciliar');
+        $this->assertNull(app(\App\Services\AsignacionVidaUtilService::class)->restante($fila, now()));
+        $politica = app(\App\Services\PoliticaReferenciaEconomica::class);
+        $this->assertNull($politica->calcular('robo', $fila->costoAcreditado(), $fila->mesesAcreditados(), null)['importe']);
+        $this->assertNull($politica->calcular('robo', 80, 2, 100 * 86400)['importe']);
+        $periodos = collect([(object) ['vida_util_restante_segundos' => 30 * 86400]]);
+        $sinFecha = $politica->porCustodia('robo', 80, 2, null, $periodos, 1);
+        $this->assertNull($sinFecha['total']);
+        $this->assertNotEmpty($sinFecha['falta']);
+    }
+
     public function test_salida_directa_sin_decisiones_manuales_reintento_y_custodia_de_otra_bodega(): void
     {
         $datos = $this->datosSalida();
@@ -389,6 +443,8 @@ class EntregaCustodiaTest extends TestCase
         Colaborador::create(['codigo' => 'C02', 'nombre' => 'Fuera de alcance', 'region_id' => $ajena->id, 'estado' => 'Activo', 'puesto' => 'QA']);
         $this->crearSalida($this->datosSalida());
         $anterior = AsignacionInventario::sole();
+        $anterior->periodos()->sole()->existencia->update(['valor_referencia' => 65]);
+        $anterior->update(['costo_unitario' => null]);
         $base = ['producto_codigo' => 'P01', 'cantidad' => 1, 'estado' => 'pendiente', 'fecha_dano_reemplazo' => now(), 'registrado_por_user_id' => $this->almacenista->id];
         AlertaReemplazo::create($base + ['colaborador_codigo' => 'C01', 'asignacion_anterior_id' => $anterior->id,
             'vida_util_meses' => 2, 'vida_restante_segundos' => 30 * 86400, 'referencia_proporcional' => 32.50,
@@ -405,6 +461,7 @@ class EntregaCustodiaTest extends TestCase
             $hoja = $libro->getSheet(1);
             $this->assertSame('A7:AJ9', $hoja->getAutoFilter()->getRange());
             $this->assertSame('C01', $hoja->getCell('B8')->getValue());
+            $this->assertEqualsCanonicalizing([null, 65], [$hoja->getCell('S8')->getValue(), $hoja->getCell('S9')->getValue()]);
             $this->assertEqualsCanonicalizing([null, 32.5], [$hoja->getCell('Z8')->getValue(), $hoja->getCell('Z9')->getValue()]);
             $this->assertContains('No calculable', [$hoja->getCell('AA8')->getValue(), $hoja->getCell('AA9')->getValue()]);
         } finally {

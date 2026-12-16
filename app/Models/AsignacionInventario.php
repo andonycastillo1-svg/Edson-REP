@@ -70,6 +70,58 @@ class AsignacionInventario extends Model
         };
     }
 
+    public function lote()
+    {
+        return $this->belongsTo(InventarioLoteOperativo::class, 'lote_operativo_id');
+    }
+
+    public function costoAcreditado(): ?float
+    {
+        if ((float) $this->costo_unitario > 0) {
+            return (float) $this->costo_unitario;
+        }
+        $valor = $this->lote?->producto_codigo === $this->producto_codigo ? $this->lote?->valor_referencia : null;
+        if ($valor === null && $this->periodos->count() === 1) {
+            $periodo = $this->periodos->first();
+            if ($periodo->existencia?->producto_codigo === $this->producto_codigo) {
+                $valor = (float) $periodo->valor_referencia > 0 ? $periodo->valor_referencia : $periodo->existencia->valor_referencia;
+            }
+        }
+
+        // Cero documentado en origen es válido. Sin evidencia, no inferir gratuidad.
+        return $valor === null ? null : (float) $valor;
+    }
+
+    public function mesesAcreditados(): ?int
+    {
+        $meses = $this->vida_util_original_meses;
+        if (!$meses && $this->lote?->producto_codigo === $this->producto_codigo) {
+            $meses = $this->lote?->vida_original_meses;
+        }
+        if ($meses > 0) {
+            return (int) $meses;
+        }
+        if ($this->periodos->count() === 1) {
+            $unidad = $this->periodos->first()->existencia;
+            $segundos = $unidad?->vida_util_inicial_segundos;
+            if ($unidad?->producto_codigo === $this->producto_codigo && $segundos > 0 && $segundos % (30 * 86400) === 0) {
+                return intdiv($segundos, 30 * 86400);
+            }
+        }
+
+        return null;
+    }
+
+    public function vidaEtiqueta(): string
+    {
+        if ($meses = $this->mesesAcreditados()) {
+            return $meses.' meses';
+        }
+
+        return $this->producto?->vida_util_meses > 0
+            ? $this->producto->vida_util_meses.' meses (catálogo actual)' : 'Sin configurar';
+    }
+
     public function entrega()
     {
         return $this->belongsTo(EntregaInventario::class, 'grupo_asignacion');

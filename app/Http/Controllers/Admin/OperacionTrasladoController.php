@@ -53,7 +53,11 @@ class OperacionTrasladoController extends Controller
             ->when($destino, function ($qq) use ($destino) {
                 $qq->where('bodega_destino_id', $destino);
             })
-            ->orderByDesc('created_at');
+            ->orderByDesc('created_at')->orderByDesc('id');
+
+        app(ConsultaCampos::class)->buscarConRelaciones($q,
+            $request->validate(['q' => ['nullable', 'string', 'max:150']])['q'] ?? null, ['operaciones.id'],
+            ['detalles.producto' => ['nombre', 'codigo'], 'creador' => ['name']]);
 
         app(ConsultaCampos::class)->filtrar($q, $request, 'traslados');
         if ($request->boolean('xlsx')) {

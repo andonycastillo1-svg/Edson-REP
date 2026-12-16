@@ -13,10 +13,11 @@
         @endrutaDisponible
     </x-ui.encabezado>
     <x-sistema.enlace-datos modulo="traslados" />
-    <x-sistema.consulta-campos :tabla="$tablaCampos" :conservar="['estado', 'origen', 'destino']" />
+    <x-sistema.consulta-campos :tabla="$tablaCampos" :conservar="['estado', 'origen', 'destino', 'q']" />
 
-    <form method="GET" class="ui-filtros sm:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto] xl:items-end">
+    <form method="GET" class="ui-filtros sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto] xl:items-end">
         <x-sistema.conservar-filtros-campos :tabla="$tablaCampos" />
+        <label class="ui-label">Buscar traslado<input type="search" name="q" class="ui-input mt-1" value="{{ request('q') }}" maxlength="150" placeholder="Número, solicitante o producto"></label>
         <label class="ui-label mb-0">Estado
             <select name="estado" class="ui-select mt-1">
                 <option value="">Todos</option>

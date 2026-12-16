@@ -25,8 +25,9 @@ class AsignacionVidaUtilService
         } elseif ($asignacion->vida_util_disponible_segundos !== null) {
             $vencimiento = $inicio->copy()->addSeconds($asignacion->vida_util_disponible_segundos);
         } else {
-            $meses = $asignacion->vida_util_restante_meses;
-            $vencimiento = $meses === null ? null : $inicio->copy()->addMonthsNoOverflow($meses);
+            $meses = $asignacion->vida_util_restante_meses
+                ?? ($asignacion->stock_tipo === 'nuevo' ? $asignacion->mesesAcreditados() : null);
+            $vencimiento = $meses === null ? null : $inicio->copy()->addSeconds($meses * 30 * 86400);
         }
 
         $asignacion->update(['fecha_vencimiento' => $vencimiento]);
@@ -77,12 +78,19 @@ class AsignacionVidaUtilService
             return max(0, $asignacion->vida_util_disponible_segundos - (int) $recibida->diffInSeconds($fechaCorte));
         }
 
-        return $vencimiento === null ? null : max(0, (int) $fechaCorte->diffInSeconds($vencimiento));
+        if ($vencimiento !== null && $vencimiento->gte($recibida)) {
+            return max(0, (int) $fechaCorte->diffInSeconds($vencimiento));
+        }
+        if ($asignacion->stock_tipo === 'nuevo' && ($meses = $asignacion->mesesAcreditados())) {
+            return max(0, $meses * 30 * 86400 - (int) $recibida->diffInSeconds($fechaCorte));
+        }
+
+        return null;
     }
 
     public function referenciaProporcional(?float $costo, ?int $meses, ?int $segundos): ?float
     {
-        return $costo !== null && $meses > 0 && $segundos !== null
+        return $costo !== null && $costo >= 0 && $meses > 0 && $segundos !== null && $segundos >= 0 && $segundos <= $meses * 30 * 86400
             ? round($costo * min(1, $segundos / ($meses * 30 * 86400)), 2) : null;
     }
 

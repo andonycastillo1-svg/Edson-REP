@@ -9,10 +9,18 @@
     <x-sistema.panel titulo="Bandeja de consolidados">
         <nav class="flujo-nav mb-3" aria-label="Filtrar por estado">
             @foreach(['' => 'Todos', 'pendientes' => 'En coordinación', 'correccion' => 'Devueltos', 'aprobado' => 'Aprobados', 'cerrado' => 'Compras cerradas'] as $valor => $etiqueta)
-                <a class="flujo-tab" href="{{ route('flujo.consolidados.index', $valor ? ['estado' => $valor] : []) }}"
+                <a class="flujo-tab" href="{{ route('flujo.consolidados.index', ['estado' => $valor ?: null, 'q' => request('q')]) }}"
                    @if(request('estado', '') === $valor) aria-current="page" @endif>{{ $etiqueta }}</a>
             @endforeach
         </nav>
+        <form method="GET" class="mb-3 flex flex-wrap items-end gap-2">
+            <input type="hidden" name="estado" value="{{ request('estado') }}">
+            <label class="ui-label grow">Buscar consolidado
+                <input class="ui-input mt-1" type="search" name="q" value="{{ request('q') }}" maxlength="150" placeholder="Nombre, coordinador, colaborador o producto">
+            </label>
+            <button class="ui-btn-primary">Buscar</button>
+            <a class="ui-btn-secondary" href="{{ url()->current() }}">Limpiar</a>
+        </form>
         <ul class="divide-y divide-slate-200">
             @forelse($consolidados as $fila)
                 <li class="grid gap-2 py-4 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] sm:items-center">

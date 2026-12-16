@@ -11,7 +11,7 @@ class HojaAsignacion
 
     public function vista(User $usuario, string $grupo, bool $portatil = false): \Illuminate\Contracts\View\View
     {
-        $asignaciones = AsignacionInventario::with(['producto', 'bodega', 'colaborador.region', 'entrega', 'user.bodega', 'movimientoInicial', 'movimientos', 'incidencias'])
+        $asignaciones = AsignacionInventario::with(['lote', 'periodos.existencia', 'producto', 'bodega', 'colaborador.region', 'entrega', 'user.bodega', 'movimientoInicial', 'movimientos', 'incidencias'])
             ->where('grupo_asignacion', $grupo)
             ->get();
 
@@ -31,7 +31,7 @@ class HojaAsignacion
         }
 
         $total = $asignaciones->sum(function ($a) {
-            return ($a->costo_unitario ?? 0) * $a->cantidad;
+            return ($a->costoAcreditado() ?? 0) * $a->cantidad;
         });
 
         $creador = $asignaciones->first()->user;

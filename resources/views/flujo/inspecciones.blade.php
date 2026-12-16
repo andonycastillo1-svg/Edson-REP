@@ -13,9 +13,12 @@
             <a href="{{ route('flujo.inspecciones.create') }}" class="ui-btn-primary">Nueva inspección</a>
         @endif
     </x-slot:acciones>
-    <details class="flujo-lectura" @if(request()->anyFilled(['desde', 'hasta', 'region', 'supervisor', 'coordinador', 'proceso'])) open @endif>
+    <details class="flujo-lectura" @if(request()->anyFilled(['q', 'desde', 'hasta', 'region', 'supervisor', 'coordinador', 'proceso'])) open @endif>
         <summary>Filtrar requerimientos</summary>
         <form class="grid items-end gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3" method="GET">
+            <label class="ui-label">Buscar inspección
+                <input class="ui-input mt-1" type="search" name="q" maxlength="150" value="{{ request('q') }}" placeholder="Colaborador, proceso o producto">
+            </label>
             <label class="ui-label">Desde<input class="ui-input mt-1" type="date" name="desde" value="{{ request('desde') }}"></label>
             <label class="ui-label">Hasta<input class="ui-input mt-1" type="date" name="hasta" value="{{ request('hasta') }}"></label>
             <label class="ui-label">Región
@@ -61,7 +64,7 @@
         <ul class="divide-y divide-slate-200" aria-label="Requerimientos">
             @forelse($inspecciones as $fila)
                 @php($consolidado = $fila->consolidados->first())
-                @php($responsables = $opciones->get($fila->region_id, collect()))
+                @php($responsable = $consolidado?->coordinador ?? $fila->coordinador)
                 <li class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 py-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_auto] sm:items-center">
                     <div class="flex min-w-0 items-start gap-3">
                         <div class="min-w-0">
@@ -71,7 +74,7 @@
                     </div>
                     <p class="col-start-1 row-start-2 text-sm sm:col-start-2 sm:row-start-1">
                         {{ $fila->supervisor?->name }}
-                        @if($puedeConsolidar)<span class="block text-xs">{{ $responsables->count() > 1 ? 'Coordinación por elegir' : ($responsables->first() ? 'Coordina '.$responsables->first()->name : 'Región sin coordinador activo') }}</span>@endif
+                        @if($puedeConsolidar)<span class="block text-xs">{{ $responsable ? 'Coordina '.$responsable->name : 'Coordinación pendiente' }}</span>@endif
                     </p>
                     <div class="col-start-2 row-start-1 sm:col-start-3">
                         @include('flujo.estado', ['estado' => $consolidado?->estado ?? 'recibido'])

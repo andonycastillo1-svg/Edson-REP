@@ -20,6 +20,9 @@ class InventarioStockService
 
     public function incrementar(int $bodegaId, string $codigo, int $cantidad, ?float $valor = null, ?Carbon $ingreso = null): void
     {
+        if ($cantidad < 1) {
+            throw ValidationException::withMessages(['cantidad' => 'Indica una cantidad positiva para la entrada.']);
+        }
         $producto = $this->bloquearProducto($codigo);
         $ingreso ??= now();
         $this->saldo($bodegaId, $codigo, 'nuevo');
@@ -39,6 +42,9 @@ class InventarioStockService
 
     public function trasladar(int $origen, int $destino, string $codigo, int $cantidad): void
     {
+        if ($origen === $destino) {
+            throw ValidationException::withMessages(['bodega_destino_id' => 'Elige una bodega de destino diferente.']);
+        }
         $this->bloquearProducto($codigo);
         $this->exigirStock($origen, $codigo, 'nuevo', $cantidad);
         $this->saldo($destino, $codigo, 'nuevo');
@@ -75,7 +81,7 @@ class InventarioStockService
         $bodega = (int) $asignacion->bodega_id;
         $codigo = $asignacion->producto_codigo;
         $cantidad = $asignacion->cantidad_asignada;
-        $this->bloquearProducto($codigo);
+        $producto = $this->bloquearProducto($codigo);
         $this->exigirStock($bodega, $codigo, $tipo, $cantidad);
 
         $unidades = collect();
@@ -89,21 +95,23 @@ class InventarioStockService
                     'vida_util_original_meses' => $original === null ? null : intdiv($original, 30 * 86400),
                     'vida_util_disponible_segundos' => $segundos,
                     'vida_util_restante_meses' => $segundos === null ? null : intdiv($segundos, 30 * 86400),
-                    'costo_unitario' => $asignacion->costo_unitario ?? $unidad->valor_referencia,
+                    'costo_unitario' => $unidad->valor_referencia ?? $asignacion->costo_unitario,
                 ]);
             }
         } else {
             $retirados = $this->lotes->retirar($bodega, $codigo, $tipo, $cantidad);
             if ($cantidad === 1) {
                 $lote = $retirados->sole()['lote'];
-                $segundos = $lote->vida_restante_segundos;
+                $meses = $lote->vida_original_meses ?? ($tipo === 'nuevo' ? $producto->vida_util_meses : null);
+                $segundos = $lote->vida_restante_segundos
+                    ?? ($tipo === 'nuevo' && $meses > 0 ? $meses * 30 * 86400 : null);
                 $asignacion->update([
                     'lote_operativo_id' => $lote->id,
-                    'vida_util_original_meses' => $lote->vida_original_meses,
+                    'vida_util_original_meses' => $meses,
                     'vida_util_disponible_segundos' => $segundos,
                     'vida_util_restante_meses' => $tipo === 'nuevo'
-                        ? $lote->vida_original_meses : ($segundos === null ? null : intdiv($segundos, 30 * 86400)),
-                    'costo_unitario' => $asignacion->costo_unitario ?? $lote->valor_referencia,
+                        ? $meses : ($segundos === null ? null : intdiv($segundos, 30 * 86400)),
+                    'costo_unitario' => $lote->valor_referencia ?? $asignacion->costo_unitario,
                 ]);
             }
         }
@@ -141,9 +149,9 @@ class InventarioStockService
             if (!$this->porUnidad() && $tipo === 'usado') {
                 $this->lotes->registrar($bodega, $codigo, $tipo, $cantidad, [
                     'ingresado_en' => $fecha ?? now(),
-                    'vida_original_meses' => $asignacion->vida_util_original_meses,
+                    'vida_original_meses' => $asignacion->mesesAcreditados(),
                     'vida_restante_segundos' => $vidaRestante,
-                    'valor_referencia' => $asignacion->costo_unitario,
+                    'valor_referencia' => $asignacion->costoAcreditado(),
                     'retornado_desde_id' => $asignacion->id,
                 ]);
             }
@@ -281,7 +289,7 @@ class InventarioStockService
 
     private function exigirStock(int $bodega, string $codigo, string $tipo, int $cantidad): void
     {
-        if ($this->saldo($bodega, $codigo, $tipo) < $cantidad) {
+        if ($cantidad < 1 || $this->saldo($bodega, $codigo, $tipo) < $cantidad) {
             throw ValidationException::withMessages(['stock' => "Stock {$tipo} insuficiente para {$codigo}."]);
         }
     }
@@ -294,6 +302,9 @@ class InventarioStockService
             'cantidad' => (int) ($fila->cantidad ?? 0) + $delta,
             'updated_at' => now(),
         ];
+        if ($datos['cantidad'] < 0) {
+            throw ValidationException::withMessages(['stock' => "El movimiento de {$codigo} dejaría un saldo negativo."]);
+        }
         if ($this->porUnidad() && $tipo === 'usado') {
             $vidaMinima = $this->existencias($bodega, $codigo, $tipo)
                 ->whereNotNull('vida_util_restante_segundos')->orderBy('vida_util_restante_segundos')

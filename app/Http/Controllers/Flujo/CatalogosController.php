@@ -8,6 +8,7 @@ use App\Models\Producto;
 use App\Models\ProcesoInspeccion;
 use App\Models\Region;
 use App\Services\FlujoAcceso;
+use App\Services\RegionesCoordinacion;
 use App\Services\ExportarExcel;
 use App\Sistema\Auditoria;
 use App\Sistema\ValoresCampos;
@@ -47,7 +48,14 @@ class CatalogosController extends Controller
         $procesos = ProcesoInspeccion::when(($filtros['estado_proceso'] ?? 'activos') !== 'todos',
             fn ($q) => $q->where('activo', ($filtros['estado_proceso'] ?? 'activos') === 'activos'))->orderBy('nombre')->get();
 
-        return view('flujo.catalogos', compact('regiones', 'secciones', 'articulos', 'productos', 'motivos', 'procesos', 'filtros'));
+        $opciones = $responsables = collect();
+        if ($this->acceso->puede($request->user(), 'configurar_regiones')) {
+            $opciones = app(RegionesCoordinacion::class)->opciones($regiones->modelKeys(), paraCaptura: true);
+            $responsables = DB::table('region_proceso_coordinador')->whereIn('region_id', $regiones->modelKeys())
+                ->get()->groupBy('region_id')->map(fn ($filas) => $filas->pluck('coordinador_id', 'proceso_id'));
+        }
+
+        return view('flujo.catalogos', compact('opciones', 'responsables', 'regiones', 'secciones', 'articulos', 'productos', 'motivos', 'procesos', 'filtros'));
     }
 
     public function producto(Request $request, ValoresCampos $campos)
@@ -75,6 +83,23 @@ class CatalogosController extends Controller
         }
 
         return back()->with('success', 'Producto creado en el catálogo.');
+    }
+
+    public function coordinacion(Request $request, RegionesCoordinacion $coordinacion)
+    {
+        $this->acceso->autorizar($request->user(), 'configurar');
+        $this->acceso->autorizar($request->user(), 'configurar_regiones');
+        if ($request->input('coordinador_id') === 'principal') {
+            $request->merge(['coordinador_id' => null]);
+        }
+        $datos = $request->validate([
+            'region_id' => ['required', 'integer', 'exists:regiones,id'],
+            'proceso_id' => ['required', 'integer', 'exists:procesos_inspeccion,id'],
+            'coordinador_id' => ['present', 'nullable', 'integer'],
+        ]);
+        $coordinacion->configurarProceso($datos['region_id'], $datos['proceso_id'], $datos['coordinador_id']);
+
+        return back()->with('success', 'Coordinación actualizada para nuevas inspecciones.');
     }
 
     public function proceso(Request $request, ?int $id = null)

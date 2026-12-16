@@ -70,6 +70,20 @@ class ConsultaCampos
         $consulta->orderBy($valores, $direccion);
     }
 
+    /** Mantener todas las alternativas dentro del alcance ya autorizado. */
+    public function buscarConRelaciones(EloquentBuilder $consulta, ?string $texto, array $columnas, array $relaciones): void
+    {
+        if (blank($texto)) {
+            return;
+        }
+        $consulta->where(function ($grupo) use ($texto, $columnas, $relaciones) {
+            $this->buscar($grupo, $texto, $columnas);
+            foreach ($relaciones as $relacion => $campos) {
+                $grupo->orWhereHas($relacion, fn ($q) => $this->buscar($q, $texto, $campos));
+            }
+        });
+    }
+
     public function buscar(Builder|EloquentBuilder $consulta, ?string $texto, array $columnas, ?Collection $personalizados = null, ?string $identificador = null): void
     {
         if (($columnas === [] && !$personalizados?->count()) || blank($texto)) {

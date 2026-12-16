@@ -196,6 +196,7 @@ $consolidado = Consolidado::create(['nombre' => 'Entrega trazable QA '.$identifi
     'operador_id' => $operadores->first()->id, 'desde' => today(), 'hasta' => today(), 'estado' => 'aprobado',
     'aprobado_por' => $coordinador->id, 'aprobado_en' => now()]);
 $consolidado->forceFill(['detalle_individual' => true])->save();
+$consolidado->lineas()->create(['producto_codigo' => $producto->codigo, 'original' => 1, 'cantidad' => 1]);
 $persona = $consolidado->participantes()->create(['colaborador_codigo' => $colaborador->codigo, 'region_id' => $region->id]);
 $necesidad = $persona->necesidades()->create(['producto_codigo' => $producto->codigo, 'original' => 1, 'cantidad' => 1]);
 DB::transaction(fn () => app(InventarioStockService::class)->incrementar($central->id, $producto->codigo, 2));
@@ -212,6 +213,10 @@ comprobar(collect($resultados)->firstWhere('estado', 422)['errores'] === ['conso
 comprobar($necesidad->asignaciones()->count() === 1, 'Debe quedar una salida vinculada al requerimiento.');
 comprobar((int) DB::table('inventarios')->where('producto_codigo', $producto->codigo)->where('bodega_id', $central->id)->sum('cantidad') === 1,
     'La segunda solicitud no descuenta stock.');
+$plan = app(\App\Services\PlanCompras::class);
+$avance = $plan->avance(collect([$consolidado]));
+comprobar($avance->sole()['pendiente'] === 0 && $plan->etapa($consolidado, $avance, collect()) === 'entregado',
+    'La salida entregada desde inventario no debe volver a planificación.');
 echo "MySQL: dos salidas concurrentes para un requerimiento aplicaron solo la unidad aprobada.\n";
 
 foreach ([
@@ -226,3 +231,20 @@ foreach ([
     comprobar($resultado[0]['estado'] === 200, 'El listado filtrado debe responder en MySQL. '.json_encode($resultado));
 }
 echo "MySQL: filtros de asignaciones, hojas pendientes e historial verificados.\n";
+
+$ultimo = Producto::create(['codigo' => 'U-'.$identificador, 'nombre' => 'Última unidad QA', 'vida_util_meses' => 6]);
+DB::transaction(fn () => app(InventarioStockService::class)->incrementar($central->id, $ultimo->codigo, 1, 19.50));
+$competencia = $operadores->map(fn (User $usuario) => [
+    'usuario' => $usuario->id,
+    'datos' => ['solicitud_id' => (string) Str::uuid(), 'colaborador_codigo' => $colaborador->codigo,
+        'items' => [['producto_codigo' => $ultimo->codigo, 'bodega_id' => $central->id]]],
+])->all();
+$resultados = ejecutarEnParalelo($colaborador, $competencia);
+$estados = array_column($resultados, 'estado');
+sort($estados);
+comprobar($estados === [302, 422], 'Una sola operación debe retirar la última unidad. '.json_encode($resultados));
+$salida = AsignacionInventario::where('producto_codigo', $ultimo->codigo)->sole();
+comprobar($salida->movimientos()->count() === 1 && $salida->costo_unitario === '19.50', 'Verificar costo y movimiento único.');
+comprobar((int) DB::table('inventarios')->where('producto_codigo', $ultimo->codigo)->where('bodega_id', $central->id)
+    ->where('stock_tipo', 'nuevo')->sole()->cantidad === 0, 'El saldo final debe ser cero.');
+echo "MariaDB/MySQL: última unidad asignada una sola vez, con costo histórico y movimiento único.\n";

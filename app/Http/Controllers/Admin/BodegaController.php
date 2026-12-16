@@ -35,16 +35,20 @@ class BodegaController extends Controller
                 ? $query->whereRaw('1 = 0')
                 : $query->whereIn('id', $visibleBodegaIds));
         $consulta->when($estado !== 'todos', fn ($q) => $q->where('activo', $estado === 'activos'));
-        app(ConsultaCampos::class)->filtrar($consulta, $request, 'bodegas');
+        $campos = app(ConsultaCampos::class);
+        $campos->filtrar($consulta, $request, 'bodegas');
+        $campos->buscar($consulta, $request->validate(['q' => ['nullable', 'string', 'max:150']])['q'] ?? null,
+            ['id', 'nombre', 'ubicacion', 'tipo']);
         if ($request->boolean('xlsx')) {
             $exportar = app(ExportacionesOperativas::class);
             $exportar->autorizar($request, 'bodegas');
 
             return $exportar->existencias($consulta);
         }
+        $tipos = (clone $consulta)->groupBy('tipo')->selectRaw('tipo, COUNT(*) as total')->pluck('total', 'tipo');
         $bodegas = $consulta->orderByRaw("CASE WHEN tipo = 'Principal' THEN 0 ELSE 1 END")
-            ->orderBy('nombre')
-            ->get();
+            ->orderBy('nombre')->orderBy('id')->paginate(18)->withQueryString();
+        $ids = $bodegas->pluck('id');
 
         // Totales por bodega (items y stock)
         $resumen = DB::table('inventarios')
@@ -53,23 +57,19 @@ class BodegaController extends Controller
                 DB::raw('COUNT(DISTINCT producto_codigo) as items_count'),
                 DB::raw('SUM(cantidad) as stock_total')
             )
-            ->whereIn('stock_tipo', ['nuevo', 'usado'])
+            ->whereIn('bodega_id', $ids)->whereIn('stock_tipo', ['nuevo', 'usado'])
             ->groupBy('bodega_id')
             ->get()
             ->keyBy('bodega_id');
 
         // Último movimiento por bodega
-        $ultimos = DB::table('movimientos')
-            ->select(
-                DB::raw('COALESCE(bodega_origen_id, bodega_destino_id) as bodega_id'),
-                DB::raw('MAX(fecha) as ultima_fecha')
-            )
-            ->groupBy(DB::raw('COALESCE(bodega_origen_id, bodega_destino_id)'))
-            ->get()
-            ->keyBy('bodega_id');
+        $origen = DB::table('movimientos')->whereIn('bodega_origen_id', $ids)->select('bodega_origen_id as bodega_id', 'fecha');
+        $destino = DB::table('movimientos')->whereIn('bodega_destino_id', $ids)->select('bodega_destino_id as bodega_id', 'fecha');
+        $ultimos = DB::query()->fromSub($origen->unionAll($destino), 'm')->groupBy('bodega_id')
+            ->selectRaw('bodega_id, MAX(fecha) AS ultima_fecha')->get()->keyBy('bodega_id');
 
         // Adjuntamos a cada bodega
-        $bodegas->transform(function ($b) use ($resumen, $ultimos) {
+        $bodegas->through(function ($b) use ($resumen, $ultimos) {
             $b->items_count = (int) ($resumen[$b->id]->items_count ?? 0);
             $b->stock_total = (int) ($resumen[$b->id]->stock_total ?? 0);
             $b->ultima_fecha = $ultimos[$b->id]->ultima_fecha ?? null;
@@ -78,7 +78,7 @@ class BodegaController extends Controller
         });
 
         return view('admin.bodegas.index', [
-            'bodegas' => $bodegas,
+            'bodegas' => $bodegas, 'tipos' => $tipos,
             'estado' => $estado,
             'tablaCampos' => app(Presentacion::class)->operativa('bodegas', $user, $bodegas->pluck('id')),
         ]);
@@ -155,9 +155,9 @@ class BodegaController extends Controller
                 'p.categoria',
                 'p.vida_util_meses',
             )
-            ->selectRaw('COALESCE((' . $ultimoCosto->toSql() . '), 0) as costo_unitario', $ultimoCosto->getBindings())
-            ->selectRaw('i.cantidad * COALESCE((' . $ultimoCosto->toSql() . '), 0) as costo_total', $ultimoCosto->getBindings())
-            ->orderByDesc('i.cantidad')
+            ->selectRaw('(' . $ultimoCosto->toSql() . ') as costo_unitario', $ultimoCosto->getBindings())
+            ->selectRaw('i.cantidad * (' . $ultimoCosto->toSql() . ') as costo_total', $ultimoCosto->getBindings())
+            ->orderByDesc('i.cantidad')->orderBy('i.producto_codigo')
             ->paginate(15)
             ->appends($request->query());
 
@@ -191,8 +191,8 @@ class BodegaController extends Controller
                 'p.categoria',
                 'p.vida_util_meses',
             )
-            ->selectRaw('COALESCE((' . $ultimoCosto->toSql() . '), 0) as costo_unitario', $ultimoCosto->getBindings())
-            ->selectRaw('i.cantidad * COALESCE((' . $ultimoCosto->toSql() . '), 0) as costo_total', $ultimoCosto->getBindings())
+            ->selectRaw('(' . $ultimoCosto->toSql() . ') as costo_unitario', $ultimoCosto->getBindings())
+            ->selectRaw('i.cantidad * (' . $ultimoCosto->toSql() . ') as costo_total', $ultimoCosto->getBindings())
             ->orderBy('p.nombre')
             ->get();
 
@@ -217,6 +217,7 @@ class BodegaController extends Controller
         return DB::table('compra_detalles as cd')
             ->join('compras as c', 'c.id', '=', 'cd.compra_id')
             ->whereColumn('cd.producto_codigo', 'i.producto_codigo')
+            ->where(fn ($q) => $q->whereNull('cd.cantidad_recibida')->orWhere('cd.cantidad_recibida', '>', 0))
             ->orderByDesc('c.fecha_compra')->orderByDesc('cd.id')
             ->limit(1)->select('cd.precio_unitario');
     }
@@ -232,15 +233,11 @@ class BodegaController extends Controller
             ->selectRaw('SUM(cantidad) AS cantidad, MAX(updated_at) AS updated_at')
             ->groupBy('producto_codigo');
 
-        return DB::query()->fromSub($resumen, 'i')
-            ->join('productos as p', 'p.codigo', '=', 'i.producto_codigo')
-            ->when($filtros['q'] ?? null, function ($query, $q) {
-                $query->where(function ($where) use ($q) {
-                    $where->where('i.producto_codigo', 'like', "%{$q}%")
-                        ->orWhere('p.nombre', 'like', "%{$q}%")
-                        ->orWhere('p.descripcion', 'like', "%{$q}%");
-                });
-            });
+        $consulta = DB::query()->fromSub($resumen, 'i')->join('productos as p', 'p.codigo', '=', 'i.producto_codigo');
+        app(ConsultaCampos::class)->buscar($consulta, $filtros['q'] ?? null,
+            ['i.producto_codigo', 'p.nombre', 'p.descripcion', 'p.unidad_medida', 'p.categoria']);
+
+        return $consulta;
     }
 
     private function inventariosDeBodega(Request $request, Bodega $bodega)

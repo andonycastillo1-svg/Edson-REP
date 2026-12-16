@@ -41,8 +41,10 @@ class ColaboradorController extends Controller
                 fn ($q) => $q->where('estado', $estado)
             ));
         }
-        $activos = (clone $consulta)->where('estado', 'Activo')->orderBy('nombre')->paginate(10)->withQueryString();
-        $inactivos = (clone $consulta)->where('estado', 'Inactivo')->orderBy('nombre')->paginate(10)->withQueryString();
+        $activos = (clone $consulta)->where('estado', 'Activo')->orderBy('nombre')->orderBy('codigo')
+            ->paginate(10, pageName: 'page')->withQueryString()->appends(['tab' => 'activos']);
+        $inactivos = (clone $consulta)->where('estado', 'Inactivo')->orderBy('nombre')->orderBy('codigo')
+            ->paginate(10, pageName: 'inactivos')->withQueryString()->appends(['tab' => 'inactivos']);
         $codigos = $activos->pluck('codigo')->merge($inactivos->pluck('codigo'));
         $tablaCampos = app(Presentacion::class)->operativa('colaboradores', $request->user(), $codigos);
 
@@ -128,6 +130,7 @@ class ColaboradorController extends Controller
 
             'asignaciones' => $ficha['asignaciones'],
             'total_inventario' => $ficha['total_inventario'],
+            'unidades_sin_costo' => $ficha['unidades_sin_costo'],
 
             'vehiculo_asignado' => $ficha['vehiculo_asignado'],
             'productos_vehiculo' => $ficha['productos_vehiculo'],
@@ -222,14 +225,16 @@ class ColaboradorController extends Controller
         }
         $paginador = null;
         $totalInventario = 0;
+        $sinCosto = 0;
         $totalEnCustodia = 0;
         if ($seccion === 'resumen') {
             $totalEnCustodia = (int) (clone $consulta)->custodiaAbierta()->sum('cantidad_asignada');
-            $totalInventario = $this->valorarCustodia($consulta);
+            [$totalInventario, $sinCosto] = $this->valorarCustodia($consulta);
         }
         $asignaciones = collect();
         if ($seccion === null || in_array($seccion, ['productos', 'historial'], true)) {
-            $consulta->with('producto', 'bodega', 'entrega');
+            $consulta->with('producto', 'bodega', 'entrega', 'lote', 'periodos.existencia');
+            $this->incluirReferenciaDeCompra($consulta);
             if ($puedeHistorial) {
                 $consulta->with('movimientos.user', 'movimientoInicial', 'incidencias.registrador', 'entrega.documentos', 'evidencias');
             }
@@ -244,14 +249,14 @@ class ColaboradorController extends Controller
         if (config('inventario.seguimiento_unidades') && $asignaciones->isNotEmpty()) {
             $asignaciones->load('periodosActivos');
         }
-        $codigosProducto = $asignaciones->pluck('producto_codigo')->filter()->unique()->values();
-        $ultimosCostos = $this->obtenerUltimosCostos($codigosProducto);
-
         $vida = app(AsignacionVidaUtilService::class);
         $mostrarDetalle = $seccion !== null && $puedeConsultarInventario;
-        $dataAsignaciones = $asignaciones->map(function ($a) use (&$totalInventario, $ultimosCostos, $vida, $puedeHistorial, $puedeAbrirArchivos, $usuario, $mostrarDetalle) {
-            $costoUnitario = $this->costoFicha($a, $ultimosCostos);
-            $total = $costoUnitario * (int) $a->cantidad_asignada;
+        $dataAsignaciones = $asignaciones->map(function ($a) use (&$totalInventario, &$sinCosto, $vida, $puedeHistorial, $puedeAbrirArchivos, $usuario, $mostrarDetalle) {
+            $costoUnitario = $a->costoAcreditado();
+            $total = $costoUnitario === null ? null : $costoUnitario * (int) $a->cantidad_asignada;
+            if ($costoUnitario === null) {
+                $sinCosto += (int) $a->cantidad_asignada;
+            }
             $fechaAsignacion = $a->fecha ? Carbon::parse($a->fecha) : null;
             $fechaVencimiento = $a->fecha_vencimiento ? Carbon::parse($a->fecha_vencimiento) : null;
 
@@ -261,7 +266,8 @@ class ColaboradorController extends Controller
                 : ($retornos->sortByDesc('id')->first()?->vida_restante_segundos ?? $incidencias->sortByDesc('id')->first()?->vida_restante_segundos);
             $documentos = $puedeHistorial ? ($a->entrega?->documentos ?? $a->evidencias) : collect();
             $estadoVidaUtil = match (true) {
-                $segundos === null => 'Desconocida',
+                $segundos === null && $a->entrega && !$a->entrega->recibida_en => 'Pendiente de recepción',
+                $segundos === null => 'Vigencia sin acreditar',
                 $segundos > 0 => 'Vigente',
                 default => 'Vencida',
             };
@@ -300,8 +306,10 @@ class ColaboradorController extends Controller
                     'tipo' => $archivo->tipo_documento === 'asignacion_firmada' ? 'Hoja firmada' : 'Fotografía',
                     'url' => $puedeAbrirArchivos ? route('admin.asignaciones.ver_pdf_firmado', $archivo) : null,
                 ])->values(),
-                'costo_unitario' => (float) $costoUnitario,
-                'total' => (float) $total,
+                'costo_unitario' => $costoUnitario,
+                'referencia_compra' => $costoUnitario === null && $a->referencia_compra !== null ? (float) $a->referencia_compra : null,
+                'vida_util' => $a->vidaEtiqueta(),
+                'total' => $total,
                 'fecha_asignacion' => ($a->entrega?->salida_en ?? $fechaAsignacion)?->format('d/m/Y H:i'),
                 'fecha_vencimiento' => $fechaVencimiento?->format('d/m/Y'),
                 'estado_vida_util' => $estadoVidaUtil,
@@ -400,6 +408,7 @@ class ColaboradorController extends Controller
 
             'asignaciones' => $dataAsignaciones,
             'total_inventario' => (float) $totalInventario,
+            'unidades_sin_costo' => $sinCosto,
 
             'vehiculo_asignado' => $vehiculoAsignado,
             'productos_vehiculo' => $productosVehiculo->values(),
@@ -416,25 +425,36 @@ class ColaboradorController extends Controller
         ];
     }
 
-    private function costoFicha(AsignacionInventario $asignacion, $ultimosCostos): float
+    private function incluirReferenciaDeCompra($consulta): void
     {
-        $costo = (float) ($asignacion->costo_unitario ?? 0);
-
-        return $asignacion->entrega === null && $costo <= 0
-            ? (float) ($ultimosCostos[$asignacion->producto_codigo] ?? $costo) : $costo;
+        // Una compra sin vínculo físico solo orienta la conciliación. Nunca se suma ni se cobra.
+        $consulta->addSelect(['referencia_compra' => DB::table('compra_detalles as d')
+            ->join('compras as c', 'c.id', '=', 'd.compra_id')
+            ->whereColumn('d.producto_codigo', 'asignaciones_inventarios.producto_codigo')
+            ->whereColumn('c.fecha_compra', '<=', 'asignaciones_inventarios.fecha')
+            ->where(fn ($q) => $q->whereNull('d.cantidad_recibida')
+                ->orWhereExists(fn ($r) => $r->selectRaw('1')->from('compra_recepciones as r')
+                    ->whereColumn('r.compra_detalle_id', 'd.id')
+                    ->whereRaw('DATE(r.recibida_en) <= DATE(asignaciones_inventarios.fecha)')))
+            ->selectRaw('CASE WHEN MIN(d.precio_unitario) = MAX(d.precio_unitario) THEN MIN(d.precio_unitario) END')]);
     }
 
-    private function valorarCustodia($consulta): float
+    private function valorarCustodia($consulta): array
     {
-        $total = 0;
-        $lotes = (clone $consulta)->reorder()->with('entrega:id')->where('cantidad_asignada', '!=', 0)
-            ->select('id', 'grupo_asignacion', 'producto_codigo', 'cantidad_asignada', 'costo_unitario');
-        $lotes->chunkById(150, function ($filas) use (&$total) {
-            $costos = $this->obtenerUltimosCostos($filas->filter(fn ($fila) => !$fila->entrega && (float) $fila->costo_unitario <= 0)->pluck('producto_codigo'));
-            $total += $filas->sum(fn ($fila) => $this->costoFicha($fila, $costos) * $fila->cantidad_asignada);
-        });
+        $total = $sinCosto = 0;
+        (clone $consulta)->reorder()->custodiaAbierta()->with('lote', 'periodos.existencia')
+            ->chunkById(150, function ($filas) use (&$total, &$sinCosto) {
+                foreach ($filas as $fila) {
+                    $costo = $fila->costoAcreditado();
+                    if ($costo === null) {
+                        $sinCosto += $fila->cantidad_asignada;
+                    } else {
+                        $total += $costo * $fila->cantidad_asignada;
+                    }
+                }
+            });
 
-        return (float) $total;
+        return [$total, $sinCosto];
     }
 
     private function obtenerVehiculoAsignado(Colaborador $colaborador): ?array

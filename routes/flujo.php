@@ -40,6 +40,7 @@ Route::middleware(['auth', 'auto.logout'])->prefix('flujo')->name('flujo.')->gro
     Route::get('catalogos', [CatalogosController::class, 'index'])->name('catalogos');
     Route::post('catalogos/productos', [CatalogosController::class, 'producto'])->name('catalogos.producto');
     Route::post('catalogos/regiones/{id?}', [CatalogosController::class, 'region'])->whereNumber('id')->name('catalogos.region');
+    Route::post('catalogos/coordinacion', [CatalogosController::class, 'coordinacion'])->name('catalogos.coordinacion');
     Route::post('catalogos/procesos/{id?}', [CatalogosController::class, 'proceso'])->whereNumber('id')->name('catalogos.proceso');
     Route::post('catalogos/secciones/{clave}', [CatalogosController::class, 'seccion'])->name('catalogos.seccion');
     Route::post('catalogos/articulos/{id?}', [CatalogosController::class, 'articulo'])->whereNumber('id')->name('catalogos.articulo');

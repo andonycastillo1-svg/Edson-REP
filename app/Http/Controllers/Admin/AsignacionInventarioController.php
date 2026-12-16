@@ -68,7 +68,8 @@ class AsignacionInventarioController extends Controller
         $permiso = $request->boolean('xlsx') ? 'asignaciones.datos_exportar' : 'asignaciones.consultar';
         $consulta = $this->asignacionesVisibles($usuario, $permiso);
         $campos = app(ConsultaCampos::class);
-        $consulta->whereHas('colaborador', fn ($q) => $campos->buscar($q, $filtros['q'] ?? null, ['nombre', 'codigo']));
+        $campos->buscarConRelaciones($consulta, $filtros['q'] ?? null, ['colaborador_codigo', 'producto_codigo'],
+            ['colaborador' => ['nombre'], 'producto' => ['nombre', 'descripcion']]);
         $campos->filtrar($consulta, $request, 'asignaciones');
 
         $hojaFirmada = fn ($q) => $q->where('tipo_documento', 'asignacion_firmada');
@@ -138,12 +139,14 @@ class AsignacionInventarioController extends Controller
 
     public function colaborador(Request $request, string $codigo)
     {
-        $datos = $request->validate(['por_pagina' => ['nullable', Rule::in([10, 25, 50])]]);
+        $datos = $request->validate(['q' => ['nullable', 'string', 'max:150'], 'por_pagina' => ['nullable', Rule::in([10, 25, 50])]]);
         $consulta = $this->asignacionesVisibles($request->user(), 'asignaciones.consultar')->where('colaborador_codigo', $codigo);
         abort_unless((clone $consulta)->exists(), 404);
         $colaborador = Colaborador::findOrFail($codigo);
         $routePrefix = $this->asignacionesRoutePrefix();
-        $asignaciones = $consulta->with('producto', 'entrega')
+        app(ConsultaCampos::class)->buscarConRelaciones($consulta, $datos['q'] ?? null, ['producto_codigo'],
+            ['producto' => ['nombre', 'descripcion']]);
+        $asignaciones = $consulta->with('producto', 'entrega', 'lote', 'periodos.existencia')
             ->when(config('inventario.seguimiento_unidades'), fn ($q) => $q->with('periodosActivos'))
             ->latest('fecha')->orderByDesc('id')->paginate((int) ($datos['por_pagina'] ?? 10))->withQueryString();
         $vida = app(AsignacionVidaUtilService::class);
@@ -482,7 +485,7 @@ class AsignacionInventarioController extends Controller
 
     public function entrega(string $grupo)
     {
-        $asignaciones = $this->filasDelGrupo($grupo)->load('producto', 'colaborador', 'bodega', 'incidencias',
+        $asignaciones = $this->filasDelGrupo($grupo)->load('producto', 'colaborador', 'bodega', 'incidencias', 'lote', 'periodos.existencia',
             'evidencias.subidoPor', 'entrega', 'requerimiento.participante.consolidado');
         if (config('inventario.seguimiento_unidades')) {
             $asignaciones->load('periodosActivos');

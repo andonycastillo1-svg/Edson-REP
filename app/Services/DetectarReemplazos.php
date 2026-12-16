@@ -45,9 +45,9 @@ class DetectarReemplazos
 
     private function alerta(AsignacionInventario $nueva, ?AsignacionInventario $anterior, ?int $restante, ?MotivoAsignacion $motivo = null): AlertaReemplazo
     {
-        $meses = $anterior?->vida_util_original_meses ?? 0;
+        $meses = $anterior?->mesesAcreditados() ?? 0;
         $referencia = $motivo && $motivo->politica !== 'sin_propuesta'
-            ? $this->politica->calcular($motivo->codigo, $anterior?->costo_unitario, $meses, $restante) : null;
+            ? $this->politica->calcular($motivo->codigo, $anterior?->costoAcreditado(), $meses, $restante) : null;
 
         return AlertaReemplazo::create([
             'colaborador_codigo' => $nueva->colaborador_codigo,

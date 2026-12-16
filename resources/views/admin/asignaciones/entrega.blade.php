@@ -87,7 +87,7 @@
                     <div class="text-sm">
                         @if($fila->estado === 'Activa')
                             {{ $fila->custodia_etiqueta }} · {{ $fila->cantidad_asignada }} unidad(es)
-                            <p>Vida útil {{ $segundos === null ? 'desconocida' : ($segundos > 0 ? 'vigente' : 'vencida') }}</p>
+                            <p>Vida útil {{ $fila->vidaEtiqueta() }} · {{ $segundos === null ? 'Vigencia sin acreditar' : ($segundos > 0 ? 'vigente' : 'vencida') }}</p>
                         @else
                             Cerrada · {{ $fila->estado }}
                         @endif

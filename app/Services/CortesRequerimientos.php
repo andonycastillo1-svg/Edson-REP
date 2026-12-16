@@ -92,9 +92,15 @@ class CortesRequerimientos
         $opciones = $this->regiones->opciones($inspecciones->pluck('region_id')->all(), $bloquear);
         $nombres = $inspecciones->mapWithKeys(fn ($fila) => [$fila->region_id => $fila->region?->nombre]);
         $elecciones = $corte->coordinadores_elegidos ?? [];
-        $responsables = $opciones->map(fn ($candidatos, $id) => isset($elecciones[$id])
+        // Un cambio de regla no desplaza al responsable original si aún tiene acceso.
+        $vigentes = $inspecciones->mapWithKeys(fn ($fila) => [$fila->id =>
+            $opciones[$fila->region_id]->firstWhere('id', $fila->coordinador_id)]);
+        $historicas = $opciones->only($inspecciones->reject(fn ($fila) => $vigentes[$fila->id])->pluck('region_id')->all());
+        $porRegion = $historicas->map(fn ($candidatos, $id) => isset($elecciones[$id])
             ? $candidatos->firstWhere('id', $elecciones[$id])
             : ($candidatos->count() === 1 ? $candidatos->sole() : null));
+        $responsables = $inspecciones->mapWithKeys(fn (Inspeccion $fila) => [$fila->id =>
+            $vigentes[$fila->id] ?? $porRegion->get($fila->region_id)]);
         $alertas = [];
         $grupos = [];
         $ocupadas = $inspecciones->where('consolidados_exists', true);
@@ -104,16 +110,17 @@ class CortesRequerimientos
         if ($inspecciones->contains(fn (Inspeccion $fila) => $fila->fecha->gt($corte->hasta))) {
             $alertas[] = 'La selección incluye inspecciones posteriores a la fecha final.';
         }
-        foreach ($opciones as $id => $candidatos) {
-            if ($candidatos->isEmpty()) {
-                $alertas[] = 'Configura un coordinador activo para '.$nombres[$id].' o retira sus inspecciones.';
-            } elseif (!$responsables->get($id)) {
-                $alertas[] = 'Selecciona un coordinador para '.$nombres[$id].'.';
+        foreach ($inspecciones as $fila) {
+            if (!$responsables->get($fila->id)) {
+                $nombre = $nombres[$fila->region_id];
+                $alertas[] = $opciones[$fila->region_id]->isEmpty()
+                    ? "Configura un coordinador activo para {$nombre} o retira sus inspecciones."
+                    : "Selecciona un coordinador para {$nombre}.";
             }
         }
-        foreach ($inspecciones->filter(fn ($fila) => $responsables->get($fila->region_id))
-            ->groupBy(fn (Inspeccion $fila) => $responsables[$fila->region_id]->id)->sortKeys() as $grupo) {
-            $coordinador = $responsables[$grupo->first()->region_id];
+        foreach ($inspecciones->filter(fn ($fila) => $responsables->get($fila->id))
+            ->groupBy(fn (Inspeccion $fila) => $responsables[$fila->id]->id)->sortKeys() as $grupo) {
+            $coordinador = $responsables[$grupo->first()->id];
             foreach ($grupo->groupBy('colaborador_codigo') as $persona) {
                 if ($persona->pluck('region_id')->unique()->count() > 1) {
                     $alertas[] = 'Selecciona una sola región para '.$persona->first()->colaborador_codigo.' en el consolidado de '.$coordinador->name.'.';
@@ -129,16 +136,16 @@ class CortesRequerimientos
 
         $firma = hash('sha256', json_encode([
             $corte->id, $corte->desde->toDateString(), $corte->hasta->toDateString(),
-            $inspecciones->map(fn (Inspeccion $fila) => [$fila->id, $fila->region_id, $responsables->get($fila->region_id)?->id])->values(),
+            $inspecciones->map(fn (Inspeccion $fila) => [$fila->id, $fila->region_id, $responsables->get($fila->id)?->id])->values(),
         ], JSON_THROW_ON_ERROR));
 
         return [
             'inspecciones' => $inspecciones,
             'grupos' => $grupos,
-            'opciones' => $opciones->filter(fn ($candidatos, $id) => $candidatos->count() > 1
-                || ($candidatos->isNotEmpty() && !$responsables->get($id))),
+            'opciones' => $historicas->filter(fn ($candidatos, $id) => $candidatos->count() > 1
+                || ($candidatos->isNotEmpty() && !$porRegion->get($id))),
             'regiones_nombres' => $nombres,
-            'alertas' => $alertas,
+            'alertas' => array_values(array_unique($alertas)),
             'firma' => $firma,
             'total' => $inspecciones->count(),
             'colaboradores' => $inspecciones->pluck('colaborador_codigo')->unique()->count(),

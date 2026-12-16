@@ -12,6 +12,7 @@
     <x-sistema.panel titulo="Productos asignados">
         <form method="GET" class="mb-4 flex flex-wrap items-end justify-between gap-3">
             <p class="text-sm">{{ trans_choice('{1} :count asignación|[0,*] :count asignaciones', $asignaciones->total()) }}</p>
+            <label class="ui-label">Buscar producto<input type="search" name="q" value="{{ request('q') }}" maxlength="150" class="ui-input mt-1"></label>
             <div class="flex items-end gap-2">
                 @include('admin.asignaciones.tamano-pagina', ['tamano' => $asignaciones->perPage()])
                 <x-ui.accion type="submit">Aplicar</x-ui.accion>
@@ -26,7 +27,7 @@
                             <td><strong class="text-ink">{{ $fila->producto?->nombre ?? $fila->producto_codigo }}</strong><p>{{ $fila->producto_codigo }}</p></td>
                             <td>{{ ($fila->entrega?->salida_en ?? $fila->fecha)?->format('d/m/Y') ?? '—' }}</td>
                             <td>{{ $fila->cantidad_asignada }}</td>
-                            <td>@include('admin.asignaciones.vida-util', ['segundos' => $vigencias[$fila->id]])</td>
+                            <td>{{ $fila->vidaEtiqueta() }} · @include('admin.asignaciones.vida-util', ['segundos' => $vigencias[$fila->id]])</td>
                             <td><x-ui.estado :variante="$fila->estado === 'Activa' && !$fila->sustituida_por_id ? 'exito' : 'neutra'">{{ $fila->custodia_etiqueta }}</x-ui.estado></td>
                             <td class="text-right"><x-ui.accion :href="route($routePrefix.'.asignaciones.articulo', $fila)">Ver detalle</x-ui.accion></td>
                         </tr>

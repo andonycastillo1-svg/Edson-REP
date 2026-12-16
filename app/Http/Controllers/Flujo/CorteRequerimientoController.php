@@ -67,13 +67,15 @@ class CorteRequerimientoController extends Controller
     {
         $this->acceso->autorizar($request->user(), 'cortes');
         $datos = $request->validate([
+            'q' => ['nullable', 'string', 'max:150'],
             'desde' => ['nullable', 'date_format:Y-m-d'],
             'hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:desde'],
         ]);
         $desde = $datos['desde'] ?? today()->subDays(30)->toDateString();
         $hasta = $datos['hasta'] ?? today()->toDateString();
         $requerimientos = $this->aprobadosDisponibles($request->user(), $desde, $hasta)
-            ->with('coordinador', 'inspecciones.colaborador')->orderBy('aprobado_en')->limit(201)->get();
+            ->buscar($datos['q'] ?? null)->with('coordinador')
+            ->orderBy('aprobado_en')->orderBy('id')->paginate(200)->withQueryString();
 
         return view('flujo.cortes.aprobados', compact('requerimientos', 'desde', 'hasta'));
     }
