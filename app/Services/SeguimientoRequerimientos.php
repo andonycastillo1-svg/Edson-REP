@@ -36,7 +36,7 @@ class SeguimientoRequerimientos
     public function filtros(Builder $consulta, array $datos): Builder
     {
         return $consulta
-            ->when($datos['q'] ?? null, fn ($q, $texto) => $q->where('nombre', 'like', '%'.$texto.'%'))
+            ->buscar($datos['q'] ?? null)
             ->when($datos['estado'] ?? null, fn ($q, $estado) => $q->where('estado', $estado))
             ->when($datos['region_id'] ?? null, fn ($q, $region) => $q->whereHas('inspecciones', fn ($i) => $i->where('region_id', $region)))
             ->when($datos['coordinador_id'] ?? null, fn ($q, $id) => $q->where('coordinador_id', $id))
@@ -100,13 +100,9 @@ class SeguimientoRequerimientos
             $this->evento($eventos, $compra->accion === 'adjuntar_factura' ? 'Factura asociada al pedido' : 'Compra recibida completamente',
                 $compra->created_at, $compra->name, url: $puedeCompra ? route($prefijo.'.compras.show', $compra->registro) : null);
         }
-        $recepciones = DB::table('compra_recepciones as r')->join('compra_detalles as d', 'd.id', '=', 'r.compra_detalle_id')
-            ->join('compra_detalle_consolidado as v', 'v.compra_detalle_id', '=', 'd.id')
-            ->join('consolidado_lineas as l', 'l.id', '=', 'v.consolidado_linea_id')->where('l.consolidado_id', $consolidado->id)
-            ->join('users as u', 'u.id', '=', 'r.user_id')->get(['d.producto_codigo', 'r.recibida_en', 'u.name', 'r.observaciones']);
-        foreach ($recepciones as $recepcion) {
+        foreach ($this->compras->recepcionesDe($consolidado) as $recepcion) {
             $this->evento($eventos, 'Recepción de proveedor e ingreso a inventario', $recepcion->recibida_en, $recepcion->name,
-                $recepcion->producto_codigo, $verConsolidado ? $recepcion->observaciones : null);
+                $recepcion->producto_codigo.' · '.$recepcion->cantidad.' unidad(es)', $verConsolidado ? $recepcion->observaciones : null);
         }
 
         $necesidades = $consolidado->participantes->flatMap->necesidades;
@@ -144,15 +140,13 @@ class SeguimientoRequerimientos
             $articulos = $asignaciones->where('producto_codigo', $fila['codigo']);
 
             return $fila + [
-                'asignadas' => $articulos->count(),
                 'despachadas' => $articulos->filter(fn ($a) => $a->despachoLinea !== null)->count(),
                 'recibidas_region' => $articulos->filter(fn ($a) => $a->despachoLinea?->condicion === 'recibido')->count(),
                 'diferencias_region' => $articulos->filter(fn ($a) => in_array($a->despachoLinea?->condicion, ['faltante', 'danado'], true))->count(),
-                'entregadas' => $articulos->filter(fn ($a) => $a->entrega?->recibida_en !== null)->count(),
                 'documentadas' => $articulos->filter(fn ($a) => $a->entrega?->recibida_en !== null && !$a->entrega->faltaHojaFirmada())->count(),
             ];
         });
-        $completo = $consolidado->aprobado_en !== null && $cantidades->isNotEmpty()
+        $completo = $consolidado->aprobado_en !== null && $cantidades->sum('aprobada') > 0
             && $cantidades->every(fn ($fila) => $fila['documentadas'] >= $fila['aprobada']);
         $fotos = $verConsolidado ? $consolidado->inspecciones->flatMap->fotos->concat($necesidades->flatMap->fotos) : collect();
 
@@ -165,6 +159,7 @@ class SeguimientoRequerimientos
         });
 
         return [
+            'etapa' => $this->compras->etapa($consolidado, $cantidades, $facturas),
             'eventos' => $ordenados, 'mediciones' => $this->mediciones($ordenados, $completo), 'cantidades' => $cantidades, 'completo' => $completo,
             'fotos' => $fotos, 'verConsolidado' => $verConsolidado,
             'inspeccionesConFotos' => $verConsolidado ? collect() : $consolidado->inspecciones->filter(fn ($i) => $i->fotos->isNotEmpty()),

@@ -51,6 +51,35 @@ class InventarioFlujosTest extends TestCase
         Colaborador::create(['codigo' => 'C-1', 'nombre' => 'Persona', 'puesto' => 'Operación', 'estado' => 'Activo']);
     }
 
+    public function test_entrada_manual_reintento_no_repite_saldo_ni_movimiento(): void
+    {
+        $ruta = route('admin.bodegas.entrada.store', $this->principal);
+        $datos = ['solicitud_id' => (string) Str::uuid(), 'producto_codigo' => $this->producto->codigo, 'cantidad' => 3];
+        $this->actingAs($this->admin)->post($ruta, $datos)->assertRedirect()->assertSessionHasNoErrors();
+        $this->postJson($ruta, $datos)->assertJsonValidationErrors('solicitud_id');
+        $this->assertDatabaseCount('movimientos', 1);
+        $this->assertDatabaseCount('inventario_existencias', 3);
+        $this->assertDatabaseHas('inventarios', ['producto_codigo' => 'P-1', 'cantidad' => 3]);
+    }
+
+    public function test_buscadores_de_bodega_e_inventario_incluyen_resultados_posteriores_y_excluyen_otras_bodegas(): void
+    {
+        for ($i = 0; $i < 21; $i++) {
+            $bodega = Bodega::create(['nombre' => 'Sucursal '.$i, 'tipo' => 'Regional', 'ubicacion' => 'Distrito '.$i]);
+            $producto = Producto::create(['codigo' => 'ART-'.$i, 'nombre' => 'Producto '.$i, 'unidad_medida' => 'Medida-'.$i]);
+            DB::table('inventarios')->insert(['bodega_id' => $this->regional->id, 'producto_codigo' => $producto->codigo,
+                'cantidad' => 30 - $i, 'stock_tipo' => 'nuevo']);
+        }
+        $this->actingAs($this->admin)->get(route('admin.bodegas.index'))->assertOk()->assertViewHas('bodegas', fn ($p) => $p->total() === 23 && $p->hasMorePages());
+        $this->get(route('admin.bodegas.index', ['q' => 'Distrito 20']))->assertOk()->assertSee('Sucursal 20');
+        $this->actingAs($this->operador)->get(route('operador.bodegas.index', ['q' => 'Distrito 20']))->assertOk()->assertDontSee('Sucursal 20');
+        $ruta = route('operador.bodegas.show', $this->regional);
+        $this->get($ruta)->assertOk()->assertDontSee('ART-20')->assertDontSee('text.includes(search)');
+        $this->get($ruta.'?q=Medida-20&stock_tipo=nuevo')->assertOk()->assertSee('ART-20')->assertDontSee('ART-19');
+        $this->get($ruta.'?q=Producto&stock_tipo=nuevo&page=2')->assertOk()->assertSee('ART-20')
+            ->assertViewHas('inventarios', fn ($p) => str_contains($p->previousPageUrl(), 'stock_tipo=nuevo') && str_contains($p->previousPageUrl(), 'q=Producto'));
+    }
+
     public function test_compra_confirma_notifica_y_un_reintento_no_duplica_stock(): void
     {
         Storage::fake('documentos');

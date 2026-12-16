@@ -20,6 +20,7 @@
 
     <form method="GET" class="ui-filtros sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <x-sistema.conservar-filtros-campos :tabla="$tablaCampos" />
+        <input type="hidden" name="tab" :value="tab">
         <label class="ui-label mb-0">Buscar colaborador
             <input type="search" name="q" value="{{ request('q') }}" class="ui-input mt-1" placeholder="Código, nombre o puesto">
         </label>

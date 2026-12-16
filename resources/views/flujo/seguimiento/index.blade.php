@@ -48,6 +48,9 @@
                             <p class="text-sm text-muted">{{ $fila->inspecciones->pluck('region.nombre')->unique()->filter()->implode(' · ') }} · {{ $fila->coordinador?->name }}</p>
                         </div>
                         @include('flujo.estado', ['estado' => $fila->estado])
+                        @if($etapas[$fila->id])
+                            <p class="mt-1 text-sm font-semibold">{{ \App\Services\PlanCompras::ETAPAS[$etapas[$fila->id]] }}</p>
+                        @endif
                     </li>
                 @empty
                     <li class="text-sm">No hay solicitudes para los filtros seleccionados.</li>

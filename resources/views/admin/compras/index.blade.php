@@ -24,12 +24,13 @@
         <x-sistema.enlace-datos modulo="compras" />
         <x-sistema.enlace-datos modulo="productos" />
     </div>
-    <x-sistema.consulta-campos :tabla="$tablaCampos" :conservar="['buscar', 'por_pagina']" />
+    <x-sistema.consulta-campos :tabla="$tablaCampos" :conservar="['buscar', 'por_pagina', 'proveedor_pendiente']" />
 
     <form method="GET" class="ui-filtros sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(7rem,auto)_auto] lg:items-end">
         <x-sistema.conservar-filtros-campos :tabla="$tablaCampos" />
+        @if($pendientesProveedor)<input type="hidden" name="proveedor_pendiente" value="1">@endif
         <label class="ui-label mb-0">Buscar factura
-            <input type="search" id="buscarCompra" name="buscar" value="{{ request('buscar') }}" maxlength="190" placeholder="Número, proveedor o fecha" class="ui-input mt-1">
+            <input type="search" id="buscarCompra" name="buscar" value="{{ request('buscar') }}" maxlength="190" placeholder="Número, proveedor, fecha o producto" class="ui-input mt-1">
         </label>
         <label class="ui-label mb-0">Filas por página
             <select id="filasPorPagina" name="por_pagina" class="ui-select mt-1">

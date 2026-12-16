@@ -46,15 +46,21 @@ class DistribucionCompras
                 if ($destino === null) {
                     $this->error('Distribuye únicamente productos que aparecen en la factura y en el consolidado seleccionado.');
                 }
-                if ($cantidad > $destino['pendiente']) {
+                // Conciliar documenta una compra anterior, sin generar una nueva entrada.
+                $limite = $historica ? max(0, ($destino['decidida'] ?? $destino['aprobada']) - $destino['comprada']) : $destino['pendiente'];
+                if ($cantidad > $limite) {
                     $this->error("La cantidad de {$destino['codigo']} supera el pendiente de {$consolidado->nombre}.");
                 }
                 if ($cantidad > $restante[$clave]) {
                     $this->error("La distribución de {$destino['codigo']} supera la cantidad facturada.");
                 }
 
+                $destino['comprada'] += $cantidad;
+                $destino['pendiente'] -= $cantidad;
+                $lineas->put($destino['codigo'], $destino);
                 $restante[$clave] -= $cantidad;
-                $distribucion[] = ['consolidado_linea_id' => $destino['id'], 'clave' => $clave, 'cantidad' => $cantidad];
+                $distribucion[] = ['consolidado_linea_id' => $destino['id'], 'clave' => $clave, 'cantidad' => $cantidad,
+                    'stock_previo' => $historica ? null : $destino['stock_previo']];
             }
         }
 
@@ -67,7 +73,7 @@ class DistribucionCompras
             DB::table('compra_detalle_consolidado')->insert([
                 'consolidado_linea_id' => $fila['consolidado_linea_id'],
                 'compra_detalle_id' => $detalles[$fila['clave']],
-                'cantidad' => $fila['cantidad'],
+                'cantidad' => $fila['cantidad'], 'stock_previo' => $fila['stock_previo'],
             ]);
         }
         DB::table('compras')->where('id', $compra)->update(['distribucion_confirmada_en' => now()]);

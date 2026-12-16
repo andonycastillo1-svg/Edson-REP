@@ -49,6 +49,7 @@ class ConsolidadoController extends Controller
     {
         $filtro = $request->validate(['estado' => ['nullable', 'in:borrador,pendientes,correccion,aprobado,cerrado']])['estado'] ?? null;
         $consulta = $this->acceso->consolidados($request->user(), $request->boolean('xlsx') ? 'exportar_consolidados' : 'consolidados')->with('coordinador')->latest('id');
+        $consulta->buscar($request->validate(['q' => ['nullable', 'string', 'max:150']])['q'] ?? null);
         if ($filtro !== null) {
             $consulta->whereIn('estado', $filtro === 'pendientes' ? ['enviado', 'revision'] : [$filtro]);
         }
@@ -83,7 +84,15 @@ class ConsolidadoController extends Controller
             if ($inspecciones->contains(fn ($fila) => $fila->fecha->toDateString() < $datos['desde'] || $fila->fecha->toDateString() > $datos['hasta'])) {
                 throw ValidationException::withMessages(['inspecciones' => 'Selecciona inspecciones dentro del período indicado.']);
             }
-            $coordinador = $this->regiones->resolver($inspecciones->pluck('region_id'), bloquear: true, eleccion: $datos['coordinador_id'] ?? null);
+            $opciones = $this->regiones->opciones($inspecciones->pluck('region_id')->all(), true);
+            $responsables = $inspecciones->filter(fn ($i) => $opciones[$i->region_id]->contains('id', $i->coordinador_id))
+                ->pluck('coordinador_id')->unique();
+            if ($responsables->count() > 1 || ($responsables->isNotEmpty() && isset($datos['coordinador_id'])
+                && (int) $datos['coordinador_id'] !== (int) $responsables->first())) {
+                throw ValidationException::withMessages(['inspecciones' => 'Separa las inspecciones por coordinador asignado.']);
+            }
+            $coordinador = $this->regiones->resolver($inspecciones->pluck('region_id'), bloquear: true,
+                eleccion: $responsables->first() ?? $datos['coordinador_id'] ?? null);
             return $this->consolidacion->generar($usuario, $coordinador, $inspecciones, $datos['nombre'], $datos['desde'], $datos['hasta']);
         }, 3);
 

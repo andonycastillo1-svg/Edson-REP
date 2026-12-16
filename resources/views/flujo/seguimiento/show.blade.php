@@ -5,6 +5,7 @@
         @endif
     </x-slot:acciones>
     <x-sistema.panel titulo="Avance por producto">
+        @if($etapa)<p class="mb-2 text-sm">{{ \App\Services\PlanCompras::ETAPAS[$etapa] }}</p>@endif
         <p class="mb-3 font-semibold">{{ $completo ? 'Entrega completa y documentada' : 'Seguimiento abierto' }}</p>
         <div class="ui-table-scroll" tabindex="0" role="region" aria-label="Avance por producto">
             <table class="ui-table min-w-[810px]">

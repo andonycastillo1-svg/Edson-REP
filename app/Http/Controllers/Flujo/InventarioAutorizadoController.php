@@ -25,11 +25,14 @@ class InventarioAutorizadoController extends Controller
 
         $propias = $permanente ? $this->delegaciones->bodegasTitular($usuario) : [];
         $ids = array_unique([...$delegadas, ...$propias]);
-        $datos = $request->validate(['bodega' => ['nullable', 'integer']]);
+        $datos = $request->validate(['q' => ['nullable', 'string', 'max:150'], 'bodega' => ['nullable', 'integer']]);
         $bodega = $datos['bodega'] ?? null;
         abort_if($bodega && !in_array((int) $bodega, $ids, true), 403);
         $consulta = Inventario::with('bodega', 'producto')->whereIn('bodega_id', $ids)
             ->when($bodega, fn ($q) => $q->where('bodega_id', $bodega))->orderBy('id');
+
+        app(\App\Sistema\ConsultaCampos::class)->buscarConRelaciones($consulta, $datos['q'] ?? null,
+            ['producto_codigo'], ['producto' => ['nombre', 'descripcion', 'unidad_medida']]);
 
         foreach ($this->delegaciones->vigentes($usuario, $permiso) as $fila) {
             $solicitadas = $bodega ? [(int) $bodega] : $delegadas;
@@ -47,7 +50,8 @@ class InventarioAutorizadoController extends Controller
 
         $permisoMovimientos = $this->permisos->permite($usuario, 'inventario.movimientos');
         $movimientos = $permisoMovimientos && $bodega && $permanente && in_array((int) $bodega, $propias, true)
-            ? DB::table('movimientos')->where(fn ($q) => $q->where('bodega_origen_id', $bodega)->orWhere('bodega_destino_id', $bodega))
+            ? DB::table('movimientos')->when(filled($datos['q'] ?? null), fn ($q) => $q->whereIn('producto_codigo',
+                (clone $consulta)->reorder()->select('producto_codigo')))->where(fn ($q) => $q->where('bodega_origen_id', $bodega)->orWhere('bodega_destino_id', $bodega))
                 ->latest('fecha')->orderByDesc('id')->paginate(20, pageName: 'movimientos')->withQueryString()
             : null;
 

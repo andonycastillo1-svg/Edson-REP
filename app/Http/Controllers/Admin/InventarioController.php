@@ -41,11 +41,13 @@ class InventarioController extends Controller
         }
 
         $data = $request->validate([
+            'solicitud_id' => ['required', 'uuid'],
             'producto_codigo' => ['required', 'exists:productos,codigo'],
             'cantidad' => ['required', 'integer', 'min:1'],
         ]);
 
         DB::transaction(function () use ($request, $data, $bodega) {
+            \App\Services\SolicitudInventarioService::registrar('entrada_manual', $data['solicitud_id']);
             $vigencia = app(\App\Services\VigenciaOperativa::class);
             $vigencia->bodegas([$bodega->id]);
             $vigencia->productos([$data['producto_codigo']]);
@@ -72,7 +74,7 @@ class InventarioController extends Controller
 
             $this->stockService->incrementar((int) $bodega->id, $data['producto_codigo'], (int) $data['cantidad']);
             $campos->guardar('inventario', $saldo->value('id'), $valores);
-        });
+        }, 3);
 
         app(NotificacionService::class)->safeAction(
             fn (NotificacionService $service) => $service->notificarMovimientoInventario(

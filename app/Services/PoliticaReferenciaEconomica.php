@@ -35,8 +35,10 @@ class PoliticaReferenciaEconomica
         }
 
         $faltantes = array_values(array_filter([
-            $costo === null ? 'Costo unitario histórico' : null,
+            $costo === null || $costo < 0 ? 'Costo unitario histórico' : null,
             $meses < 1 ? 'Vida útil original acreditada' : null,
+            $restante !== null && ($restante < 0 || ($meses > 0 && $restante > $meses * 30 * 86400))
+                ? 'Vida restante coherente con la original' : null,
             $restante === null ? 'Inicio de uso o vida útil restante acreditados' : null,
         ]));
         $porcentaje = null;
@@ -79,7 +81,8 @@ class PoliticaReferenciaEconomica
         }
 
         $calculos = $periodos->map(fn ($fila) => $this->calcular($motivo, $costo, $meses, $fila->vida_util_restante_segundos));
-        $faltantes = $calculos->pluck('falta')->flatten()->unique()->values()->all();
+        // Un período cerrado hoy no acredita por sí mismo la fecha de un incidente anterior.
+        $faltantes = $calculos->pluck('falta')->flatten()->merge($unitaria['falta'])->unique()->values()->all();
         if ($calculos->count() !== $cantidad) {
             $faltantes[] = 'Vida restante acreditada de todas las unidades';
         }

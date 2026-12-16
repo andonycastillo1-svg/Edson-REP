@@ -25,6 +25,7 @@
 
     <form enctype="multipart/form-data" method="POST" action="{{ route($storeRoute, $bodega->id) }}" class="ui-form space-y-5">
         @csrf
+        <input type="hidden" name="solicitud_id" value="{{ old('solicitud_id', (string) \Illuminate\Support\Str::uuid()) }}">
 
         <div>
             <label for="producto_codigo" class="mb-2 block text-sm font-semibold text-slate-700">Producto</label>

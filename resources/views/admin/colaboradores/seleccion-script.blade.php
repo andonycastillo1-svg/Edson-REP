@@ -1,7 +1,7 @@
 <script>
 function colaboradoresPage() {
     return {
-        tab: 'activos',
+        tab: @js($inactivos->total() && (request('tab') === 'inactivos' || !$activos->total()) ? 'inactivos' : 'activos'),
         selectedCodigos: [],
         selectedCount() {
             return this.selectedCodigos.length;

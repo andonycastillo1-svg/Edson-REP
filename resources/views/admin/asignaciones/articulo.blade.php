@@ -14,7 +14,7 @@
             <div><dt>Fecha de entrega</dt><dd>{{ ($asignacion->entrega?->salida_en ?? $asignacion->fecha)?->format('d/m/Y H:i') ?? '—' }}</dd></div>
             <div><dt>Bodega</dt><dd>{{ $asignacion->bodega?->nombre ?? '—' }}</dd></div>
             <div><dt>Estado</dt><dd>{{ $asignacion->custodia_etiqueta }}</dd></div>
-            <div><dt>Vida útil</dt><dd>@include('admin.asignaciones.vida-util', ['segundos' => $vida])</dd></div>
+            <div><dt>Vida útil</dt><dd>{{ $asignacion->vidaEtiqueta() }} · @include('admin.asignaciones.vida-util', ['segundos' => $vida])</dd></div>
             <div><dt>Vencimiento estimado</dt><dd>{{ $asignacion->fecha_vencimiento?->format('d/m/Y') ?? '—' }}</dd></div>
         </dl>
         @if($asignacion->motivo_registrado)

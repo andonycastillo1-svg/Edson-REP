@@ -153,8 +153,8 @@ class DevolucionPorBaja
         return [
             'codigo' => $fila->producto_codigo, 'producto' => $fila->producto?->nombre ?? $fila->producto_codigo,
             'bodega' => $fila->bodega?->nombre, 'entrega' => ($fila->entrega?->salida_en ?? $fila->fecha)?->toDateTimeString(),
-            'inicio' => $inicio?->toDateTimeString(), 'meses' => $fila->vida_util_original_meses,
-            'restante' => $this->vida->restante($fila, $fecha), 'costo' => $fila->costo_unitario,
+            'inicio' => $inicio?->toDateTimeString(), 'meses' => $fila->mesesAcreditados(),
+            'restante' => $this->vida->restante($fila, $fecha), 'costo' => $fila->costoAcreditado(),
         ];
     }
 

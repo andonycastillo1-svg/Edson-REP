@@ -34,15 +34,17 @@
     <div class="flex flex-wrap items-center gap-2">
         <x-sistema.enlace-datos modulo="bodegas" />
     </div>
-    <x-sistema.consulta-campos :tabla="$tablaCampos" />
-    <form method="GET" class="flex flex-wrap gap-2" aria-label="Filtrar bodegas">
-        @foreach(request()->except(['estado', 'xlsx']) as $filtro => $valor)
-            @if(is_scalar($valor))<input type="hidden" name="{{ $filtro }}" value="{{ $valor }}">@endif
-        @endforeach
+    <x-sistema.consulta-campos :tabla="$tablaCampos" :conservar="['q', 'estado']" />
+    <form method="GET" class="flex flex-wrap items-end gap-2" aria-label="Filtrar bodegas">
+        <x-sistema.conservar-filtros-campos :tabla="$tablaCampos" />
+        <label class="ui-label grow">Buscar bodega
+            <input type="search" name="q" class="ui-input mt-1" value="{{ request('q') }}" maxlength="150" placeholder="Nombre, ubicación o tipo">
+        </label>
         <x-sistema.filtro-estado :estado="$estado" />
-        <button class="ui-btn-secondary">Filtrar estado</button>
+        <button class="ui-btn-primary">Buscar</button>
+        <a class="ui-btn-secondary" href="{{ url()->current() }}">Limpiar</a>
     </form>
-    <p class="text-sm">{{ $bodegas->count() }} bodegas · {{ $bodegas->where('tipo', 'Principal')->count() }} principales · {{ $bodegas->where('tipo', 'Regional')->count() }} regionales</p>
+    <p class="text-sm">{{ $bodegas->total() }} bodegas · {{ $tipos['Principal'] ?? 0 }} principales · {{ $tipos['Regional'] ?? 0 }} regionales</p>
 
     <div class="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
         @forelse($bodegas as $bodega)
@@ -95,5 +97,6 @@
             <p class="ui-empty-state sm:col-span-full">No hay bodegas con estos filtros.</p>
         @endforelse
     </div>
+    {{ $bodegas->links() }}
 </div>
 @endsection

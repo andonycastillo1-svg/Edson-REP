@@ -64,13 +64,14 @@ class ColaboradoresFichaExport extends FormattedExcelExport implements WithStric
                         6 => $item['producto'] ?? '',
                         7 => $item['bodega'] ?? '',
                         8 => (int) ($item['cantidad'] ?? 0),
-                        9 => (float) ($item['costo_unitario'] ?? 0),
-                        10 => (float) ($item['total'] ?? 0),
+                        9 => $item['costo_unitario'] ?? 'Por conciliar',
+                        10 => $item['total'] ?? null,
                         11 => $this->excelDate($item['fecha_asignacion'] ?? ''),
                         12 => $this->excelDate($item['fecha_vencimiento'] ?? ''),
-                        13 => $item['custodia'].' · Vida útil: '.$item['estado_vida_util'],
+                        13 => $item['custodia'].' · Vida útil: '.$item['vida_util'].' · '.$item['estado_vida_util'],
                         14 => $item['tipo_entrega'].' · '.$item['condicion_salida'],
-                        18 => 'Unidades entregadas: '.$item['cantidad_entregada'],
+                        18 => 'Unidades entregadas: '.$item['cantidad_entregada']
+                            .($item['referencia_compra'] !== null ? ' · Compra de referencia (sin cargo): '.number_format($item['referencia_compra'], 2) : ''),
                     ]);
                     foreach ($item['retornos']->concat($item['incidencias']) as $evento) {
                         $rows[] = $this->makeRow($evento['condicion'], $base, [
@@ -102,7 +103,8 @@ class ColaboradoresFichaExport extends FormattedExcelExport implements WithStric
             }
 
             $rows[] = $this->makeRow('TOTAL INVENTARIO DIRECTO', $base, [
-                10 => (float) ($ficha['total_inventario'] ?? 0),
+                10 => $ficha['unidades_sin_costo'] && !$ficha['total_inventario'] ? null : $ficha['total_inventario'],
+                18 => $ficha['unidades_sin_costo'] ? $ficha['unidades_sin_costo'].' unidad(es) por valorar' : '',
             ]);
         }
 

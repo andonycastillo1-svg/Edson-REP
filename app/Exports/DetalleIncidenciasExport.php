@@ -48,11 +48,14 @@ class DetalleIncidenciasExport extends FormattedExcelExport implements WithStric
         $incidencia = $alerta->incidencia;
         // La referencia guardada se calculó al reemplazar. La vida al registrar una condición puede corresponder a otra fecha.
         $segundos = $nueva ? $alerta->vida_restante_segundos : ($incidencia?->vida_restante_segundos ?? $alerta->vida_restante_segundos);
-        $meses = $alerta->vida_util_meses ?: $anterior?->vida_util_original_meses;
-        $proporcion = $segundos !== null && $meses > 0 ? min(1, $segundos / ($meses * self::MES)) : null;
-        $costo = $anterior?->costo_unitario;
-        $cantidad = $alerta->cantidad;
         $calculo = $alerta->referencia_calculo;
+        $meses = $alerta->vida_util_meses ?: ($calculo['vida_util_meses'] ?? $anterior?->mesesAcreditados());
+        if ($segundos !== null && ($segundos < 0 || ($meses > 0 && $segundos > $meses * self::MES))) {
+            $segundos = null;
+        }
+        $proporcion = $segundos !== null && $meses > 0 ? min(1, $segundos / ($meses * self::MES)) : null;
+        $costo = $calculo['costo_historico'] ?? $anterior?->costoAcreditado();
+        $cantidad = $alerta->cantidad;
         $referencia = $calculo['total'] ?? $alerta->referencia_proporcional;
         $faltantes = array_filter([
             !$anterior ? 'Asignación anterior' : null,

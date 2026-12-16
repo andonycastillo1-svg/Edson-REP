@@ -152,8 +152,8 @@ class ResolverCustodia
             $tratamiento = $motivoEconomico === null ? null : \App\Models\MotivoAsignacion::where('codigo', $motivoEconomico)
                 ->where('activo', true)->value('politica');
             if ($motivoEconomico === 'faltante_baja' || ($tratamiento !== null && $tratamiento !== 'sin_propuesta')) {
-                $referencia = app(PoliticaReferenciaEconomica::class)->porCustodia($motivoEconomico, $asignacion->costo_unitario,
-                    $asignacion->vida_util_original_meses, $segundos, $periodos, $cantidad);
+                $referencia = app(PoliticaReferenciaEconomica::class)->porCustodia($motivoEconomico, $asignacion->costoAcreditado(),
+                    $asignacion->mesesAcreditados(), $segundos, $periodos, $cantidad);
             }
             $incidencia = $asignacion->incidencias()->create([
                 'reemplazo_id' => $reemplazoId ?? $asignacion->sustituida_por_id,
@@ -187,7 +187,7 @@ class ResolverCustodia
                         'asignacion_nueva_id' => $asignacion->sustituida_por_id,
                         'fecha_asignacion_anterior' => $asignacion->fecha,
                         'fecha_dano_reemplazo' => $ocurrio ?? $incidencia->created_at,
-                        'vida_util_meses' => $asignacion->vida_util_original_meses ?? 0,
+                        'vida_util_meses' => $asignacion->mesesAcreditados() ?? 0,
                         'meses_restantes' => $segundos === null ? 0 : (int) ceil($segundos / (30 * 86400)),
                         'descuento_aplicable' => false,
                         'referencia_proporcional' => data_get($referencia, 'importe'),

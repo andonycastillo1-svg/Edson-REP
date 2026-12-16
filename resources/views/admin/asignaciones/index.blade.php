@@ -26,7 +26,7 @@
     <form method="GET" class="ui-filtros {{ $seguimiento ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-[minmax(0,1fr)_auto_auto]' }} sm:items-end">
         @if($seguimiento)<input type="hidden" name="seguimiento" value="documentacion">@endif
         <x-sistema.conservar-filtros-campos :tabla="$tablaCampos" />
-        <label class="ui-label mb-0">Buscar colaborador
+        <label class="ui-label mb-0">Buscar colaborador o producto
             <input class="ui-input mt-1" name="q" type="search" maxlength="190" value="{{ request('q') }}" placeholder="Nombre o código">
         </label>
         @if($seguimiento)

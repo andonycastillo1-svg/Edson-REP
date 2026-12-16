@@ -4,6 +4,7 @@
     </x-slot:acciones>
     <x-sistema.panel titulo="Bodega">
         <form class="flex flex-wrap items-end gap-3" method="GET">
+            <label class="ui-label">Buscar producto<input type="search" name="q" class="ui-input mt-1" value="{{ request('q') }}" maxlength="150"></label>
             <label class="ui-label">Bodega
                 <select class="ui-input mt-1" name="bodega">
                     <option value="">Todas las autorizadas</option>

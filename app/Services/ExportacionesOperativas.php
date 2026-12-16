@@ -129,16 +129,17 @@ class ExportacionesOperativas
 
     public function asignaciones($consulta)
     {
-        $filas = $consulta->setEagerLoads([])->with('colaborador', 'producto', 'bodega', 'user', 'entrega', 'movimientoInicial', 'requerimiento.participante')
+        $filas = $consulta->setEagerLoads([])->with('colaborador', 'producto', 'bodega', 'user', 'entrega', 'movimientoInicial', 'requerimiento.participante', 'lote', 'periodos.existencia')
             ->orderByDesc('id')->lazy(250)->map(fn ($fila) => [
                 $fila->colaborador_codigo, $fila->colaborador?->nombre, $fila->producto_codigo, $fila->producto?->nombre,
                 $fila->bodega?->nombre, (int) ($fila->movimientoInicial?->cantidad ?? $fila->cantidad_asignada),
                 (int) $fila->cantidad_asignada, $fila->fecha, $fila->custodia_etiqueta, $fila->user?->name,
                 $fila->requerimiento_id, $fila->requerimiento?->participante?->consolidado_id, $fila->medio_solicitud,
+                $fila->vidaEtiqueta(), $fila->fecha_vencimiento,
             ]);
 
         return $this->excel->descargar('asignaciones', ['Código de colaborador', 'Colaborador', 'Código de producto', 'Producto',
-            'Bodega', 'Cantidad de salida', 'Cantidad en custodia', 'Fecha', 'Estado', 'Responsable', 'Requerimiento', 'Consolidado', 'Medio de solicitud'], $filas);
+            'Bodega', 'Cantidad de salida', 'Cantidad en custodia', 'Fecha', 'Estado', 'Responsable', 'Requerimiento', 'Consolidado', 'Medio de solicitud', 'Vida útil', 'Vencimiento'], $filas);
     }
 
     public function devoluciones($consulta)
@@ -243,14 +244,16 @@ class ExportacionesOperativas
                     $historicas = $facturas->get($fila['consolidado_id'], collect())->whereNull('distribucion_confirmada_en')->pluck('no_factura')->implode(', ');
                     yield [$fila['consolidado_id'], $nombres->get($fila['consolidado_id'])->nombre, $fila['codigo'], $fila['producto'],
                         $fila['aprobada'], $fila['considerada'], $saldo ? (int) $saldo->get($fila['codigo'], 0) : null,
-                        $fila['decidida'], $fila['comprada'], $fila['pendiente'], $vinculadas, $historicas];
+                        $fila['decidida'], $fila['comprada'], $fila['sugerida'], $vinculadas, $historicas,
+                        $fila['recibida'], $fila['pendiente_recepcion'], $fila['asignadas'], $fila['entregadas']];
                 }
             }
         })();
 
         return $this->excel->descargar('necesidades-de-compra', ['Consolidado', 'Período', 'Código', 'Producto',
             'Cantidad aprobada', 'Existencias consideradas', 'Existencias actuales', 'Compra decidida', 'Cantidad comprada',
-            'Cantidad pendiente', 'Facturas distribuidas (unidades)', 'Facturas del consolidado por conciliar'], $filas);
+            'Cantidad pendiente', 'Facturas distribuidas (unidades)', 'Facturas del consolidado por conciliar',
+            'Recibidas', 'Pendientes del proveedor', 'Asignadas', 'Entregadas'], $filas);
     }
 
 

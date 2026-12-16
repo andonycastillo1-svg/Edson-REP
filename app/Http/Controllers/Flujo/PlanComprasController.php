@@ -24,29 +24,50 @@ class PlanComprasController extends Controller
         $usuario = $request->user();
         $this->acceso->autorizar($usuario, 'compras');
         $bodega = $this->acceso->centralRequerimientos($usuario);
-        $datos = $request->validate($this->reglas() + ['estado' => ['nullable', 'in:aprobado,cerrado']]);
+        $datos = $request->validate($this->reglas() + [
+            'estado' => ['nullable', 'in:aprobado,cerrado'], 'q' => ['nullable', 'string', 'max:150'],
+            'etapa' => ['nullable', \Illuminate\Validation\Rule::in(['atencion', 'todas', ...array_keys(PlanCompras::ETAPAS)])],
+        ]);
         $estado = $datos['estado'] ?? 'aprobado';
-        $disponibles = Consolidado::where('estado', $estado)->with('coordinador')->orderBy('id')->get();
+        $etapa = $datos['etapa'] ?? ($estado === 'cerrado' || isset($datos['consolidados']) ? 'todas' : 'atencion');
+        $consulta = Consolidado::where('estado', $estado)->buscar($datos['q'] ?? null);
+        $etapas = collect();
+        (clone $consulta)->select('id', 'estado', 'plan_compra')->chunkById(150, function ($lote) use ($etapas) {
+            foreach ($this->plan->etapas($lote, $this->plan->avance($lote), $this->plan->facturas($lote)) as $id => $clave) {
+                $etapas->put($id, $clave);
+            }
+        });
+        if ($etapa !== 'todas') {
+            $filtro = $etapa === 'atencion' ? PlanCompras::ATENCION : [$etapa];
+            $consulta->whereIntegerInRaw('id', $etapas->filter(fn ($clave) => in_array($clave, $filtro, true))->keys()->all());
+        }
+        $disponibles = (clone $consulta)->with('coordinador')->orderBy('id')->paginate(30, pageName: 'lista')->withQueryString();
         $seleccion = isset($datos['consolidados'])
-            ? $disponibles->whereIn('id', $datos['consolidados'])->values()
-            : ($request->boolean('seleccion_manual') ? $disponibles->take(0) : $disponibles->take(200));
+            ? $consulta->whereKey($datos['consolidados'])->orderBy('id')->get()
+            : ($request->boolean('seleccion_manual') ? $disponibles->getCollection()->take(0) : $disponibles->getCollection());
         $lineas = $this->plan->avance($seleccion);
         $saldo = $bodega ? $this->plan->saldoCentral($lineas, $bodega->id) : null;
         $facturas = $this->plan->facturas($seleccion);
+        $disponible = collect();
+        if ($estado === 'aprobado' && $bodega && $lineas->isNotEmpty()) {
+            $disponible = $saldo;
+            $codigos = $lineas->pluck('codigo')->unique();
+            Consolidado::whereIn('estado', ['aprobado', 'cerrado'])
+                ->whereHas('lineas', fn ($q) => $q->whereIn('producto_codigo', $codigos))
+                ->select('id', 'plan_compra')->chunkById(150, function ($lote) use (&$disponible) {
+                    $disponible = $this->plan->saldoParaPlan($this->plan->avance($lote), $disponible);
+                });
+        }
+        $lineas = $this->plan->sugerencias($lineas, $disponible, $saldo ?? collect());
         if ($request->boolean('xlsx')) {
             $this->acceso->autorizar($usuario, 'exportar_compras');
             return app(ExportacionesOperativas::class)->necesidades($lineas, $seleccion, $facturas, $saldo);
         }
-        $lineas = $this->plan->sugerencias(
-            $lineas, $estado === 'aprobado' && $bodega
-                ? $this->plan->avance(Consolidado::where('estado', 'aprobado')->get(['id', 'plan_compra'])) : collect(),
-            $saldo ?? collect(), estimarStock: $estado === 'aprobado'
-        );
-        $planificables = $seleccion->reject(fn ($fila) => $facturas->get($fila->id, collect())->contains('distribucion_confirmada_en', null));
+        $planificables = $seleccion->reject(fn ($fila) => in_array($etapas[$fila->id], ['conciliar', 'sin_unidades', 'entregado', 'despachar', 'entregar'], true));
         $resumen = $this->plan->resumen($lineas, $facturas, $saldo);
         $constancias = ConstanciaGerencia::with('consolidados')->latest('id')->paginate(15)->withQueryString();
 
-        return view('flujo.plan-compras', compact('bodega', 'estado', 'disponibles', 'seleccion', 'lineas', 'facturas', 'resumen',
+        return view('flujo.plan-compras', compact('bodega', 'estado', 'etapa', 'etapas', 'disponibles', 'seleccion', 'lineas', 'facturas', 'resumen',
             'planificables', 'constancias'));
     }
 
@@ -135,8 +156,11 @@ class PlanComprasController extends Controller
 
     private function prepararPlan(array $datos, int $bodega): array
     {
-        $activos = Consolidado::where('estado', 'aprobado')->orderBy('id')->lockForUpdate()->get(['id', 'plan_compra']);
-        $consolidados = $activos->whereIn('id', $datos['consolidados']);
+        $codigos = DB::table('consolidado_lineas')->whereIn('consolidado_id', $datos['consolidados'])->select('producto_codigo');
+        $activos = Consolidado::whereIn('estado', ['aprobado', 'cerrado'])
+            ->whereHas('lineas', fn ($q) => $q->whereIn('producto_codigo', $codigos))
+            ->orderBy('id')->lockForUpdate()->get(['id', 'estado', 'plan_compra']);
+        $consolidados = $activos->where('estado', 'aprobado')->whereIn('id', $datos['consolidados']);
         if ($consolidados->count() !== count($datos['consolidados'])) {
             throw ValidationException::withMessages(['consolidados' => 'Selecciona consolidados aprobados y vigentes.']);
         }
@@ -145,7 +169,7 @@ class PlanComprasController extends Controller
         }
         $activas = $this->plan->avance($activos, bloquear: true);
         $seleccion = $activas->whereIn('consolidado_id', $consolidados->modelKeys());
-        $saldo = $this->plan->saldoCentral($seleccion, $bodega);
+        $saldo = $this->plan->saldoCentral($seleccion, $bodega, bloquear: true);
 
         return [$consolidados, $this->plan->validarPlan($seleccion, $activas, $saldo, $datos['propuestas']), $saldo];
     }

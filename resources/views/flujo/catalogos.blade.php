@@ -28,6 +28,35 @@
             @endforeach
         </div>
     </x-sistema.panel>
+    <x-sistema.panel titulo="Coordinación por región y proceso">
+        <p class="text-sm">Cada cambio se aplica a las próximas inspecciones. Sin una regla específica se usa el principal. Administra las asociaciones desde Usuarios.</p>
+        @foreach($regiones as $region)
+            @php($candidatos = $opciones[$region->id])
+            <details class="mt-3 rounded-xl border border-slate-200 p-3">
+                <summary class="cursor-pointer font-semibold">{{ $region->nombre }} · Principal: {{ $candidatos->firstWhere('id', $region->coordinador_id)?->name ?? 'Sin responsable habilitado' }}</summary>
+                @foreach($procesos as $proceso)
+                    @php($elegido = $responsables->get($region->id)?->get($proceso->id))
+                    <form method="POST" action="{{ route('flujo.catalogos.coordinacion') }}" class="mt-3 flex flex-wrap items-end gap-2">
+                        @csrf
+                        <input type="hidden" name="region_id" value="{{ $region->id }}">
+                        <input type="hidden" name="proceso_id" value="{{ $proceso->id }}">
+                        <label class="ui-label grow">{{ $proceso->nombre }}
+                            <select class="ui-input mt-1" name="coordinador_id" required>
+                                @if($elegido && !$candidatos->contains('id', $elegido))
+                                    <option disabled selected value="">Responsable sin acceso · Revisa la regla</option>
+                                @endif
+                                <option value="principal" @selected(!$elegido)>Usar principal de la región</option>
+                                @foreach($candidatos as $persona)
+                                    <option value="{{ $persona->id }}" @selected($elegido == $persona->id)>{{ $persona->name }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                        <button class="ui-btn-secondary">Guardar responsable</button>
+                    </form>
+                @endforeach
+            </details>
+        @endforeach
+    </x-sistema.panel>
     @endif
     <x-sistema.panel titulo="Procesos de inspección">
         <p class="mb-3 text-sm">Los cambios de nombre y estado se aplican a las nuevas inspecciones.</p>

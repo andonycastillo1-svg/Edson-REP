@@ -43,7 +43,10 @@
             <dl class="grid gap-3 divide-y divide-line text-sm sm:grid-cols-3 sm:divide-x sm:divide-y-0">
                 <div class="py-2 sm:pr-3"><dt>Unidades bajo custodia</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ $ficha['total_custodia'] }}</dd></div>
                 <div class="py-2 sm:px-3"><dt>Incidencias registradas</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ $ficha['total_incidencias'] }}</dd></div>
-                <div class="py-2 sm:pl-3"><dt>Valor del equipo registrado</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($ficha['total_general'], 2) }}</dd></div>
+                <div class="py-2 sm:pl-3"><dt>Valor del equipo registrado</dt><dd class="mt-1 text-lg font-semibold tabular-nums">@if(!$ficha['unidades_sin_costo'] || $ficha['total_general'] > 0)
+                    {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($ficha['total_general'], 2) }}
+                    @endif
+                    @if($ficha['unidades_sin_costo'])<span class="block text-sm">{{ $ficha['unidades_sin_costo'] }} unidad(es) por valorar</span>@endif</dd></div>
             </dl>
         </x-sistema.panel>
     @elseif(in_array($seccion, ['productos', 'historial'], true))
@@ -71,7 +74,17 @@
                                     <div><dt>Entregadas</dt><dd>{{ $fila['cantidad_entregada'] }}</dd></div>
                                     <div><dt>Movimiento inicial</dt><dd>{{ $fila['tipo_entrega'] }} · {{ $fila['condicion_salida'] }}</dd></div>
                                     <div><dt>Vencimiento estimado</dt><dd>{{ $fila['fecha_vencimiento'] ?? '—' }}</dd></div>
-                                    <div><dt>Costo unitario</dt><dd>{{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($fila['costo_unitario'], 2) }}</dd></div>
+                                    <div><dt>Vida útil</dt><dd>{{ $fila['vida_util'] }}</dd></div>
+                                    <div><dt>Costo unitario</dt><dd>
+                                        @if($fila['costo_unitario'] !== null)
+                                            {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($fila['costo_unitario'], 2) }}
+                                        @else
+                                            Por conciliar
+                                            @if($fila['referencia_compra'] !== null)
+                                                · Compra de referencia {{ app(\App\Sistema\IdentidadEmpresa::class)->simboloMoneda() }} {{ number_format($fila['referencia_compra'], 2) }} (sin cargo)
+                                            @endif
+                                        @endif
+                                    </dd></div>
                                     @if($fila['motivo_registrado'])<div><dt>Motivo</dt><dd>{{ $fila['motivo_registrado'] }}</dd></div>@endif
                                 </dl>
                                 @if($fila['retornos']->isNotEmpty() || $fila['incidencias']->isNotEmpty())

@@ -63,7 +63,15 @@ class InventarioLifecycleService
             ]);
         }
 
+        $meses = $tipo === 'nuevo' && $existencias->whereNull('vida_util_inicial_segundos')->isNotEmpty()
+            ? $asignacion->producto?->vida_util_meses : null;
         foreach ($existencias as $existencia) {
+            // Una unidad usada sin saldo acreditado nunca vuelve a empezar su vida útil.
+            if ($tipo === 'nuevo' && $existencia->vida_util_restante_segundos === null) {
+                $inicial = $existencia->vida_util_inicial_segundos ?? ($meses > 0 ? $meses * 30 * 86400 : null);
+                $existencia->vida_util_inicial_segundos = $inicial;
+                $existencia->vida_util_restante_segundos = $inicial;
+            }
             $vida = $existencia->vida_util_restante_segundos;
             AsignacionPeriodo::create([
                 'asignacion_inventario_id' => $asignacion->id,
@@ -74,7 +82,7 @@ class InventarioLifecycleService
                 'vida_util_al_asignar_segundos' => $vida,
                 'bodega_origen_id' => $asignacion->bodega_id,
                 'asignado_por_user_id' => auth()->id(),
-                'valor_referencia' => $asignacion->costo_unitario,
+                'valor_referencia' => $existencia->valor_referencia ?? $asignacion->costo_unitario,
             ]);
             $existencia->update(['condicion' => 'asignado', 'bodega_id' => null, 'disponible_desde' => null]);
         }

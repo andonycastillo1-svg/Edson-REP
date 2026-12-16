@@ -17,6 +17,14 @@ class Consolidado extends Model
 
     protected $casts = ['desde' => 'date', 'hasta' => 'date', 'aprobado_en' => 'datetime', 'plan_compra' => 'array', 'detalle_individual' => 'boolean'];
 
+    public function scopeBuscar($consulta, ?string $texto): void
+    {
+        app(\App\Sistema\ConsultaCampos::class)->buscarConRelaciones($consulta, $texto, ['consolidados.id', 'consolidados.nombre'], [
+            'coordinador' => ['name'], 'inspecciones' => ['proceso_nombre', 'colaborador_codigo'],
+            'participantes.colaborador' => ['codigo', 'nombre'], 'lineas.producto' => ['codigo', 'nombre'],
+        ]);
+    }
+
     public function coordinador() { return $this->belongsTo(User::class); }
     public function aprobador() { return $this->belongsTo(User::class, 'aprobado_por'); }
     public function operador() { return $this->belongsTo(User::class); }

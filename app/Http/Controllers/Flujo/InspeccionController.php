@@ -29,13 +29,19 @@ class InspeccionController extends Controller
     public function index(Request $request)
     {
         $filtros = $request->validate([
-            'desde' => ['nullable', 'date_format:Y-m-d'], 'hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:desde'],
+            'q' => ['nullable', 'string', 'max:150'],
+            'desde' => ['nullable', 'date_format:Y-m-d'], 'hasta' => ['nullable', 'date_format:Y-m-d', ...($request->filled('desde') ? ['after_or_equal:desde'] : [])],
             'proceso' => ['nullable', Rule::anyOf(['integer', 'in:historico'])],
             'coordinador' => ['nullable', 'integer'], 'supervisor' => ['nullable', 'integer'], 'region' => ['nullable', 'integer'],
         ]);
         $usuario = $request->user();
         $exportar = $request->boolean('xlsx');
-        $consulta = $this->acceso->inspecciones($usuario, $exportar ? 'exportar_inspecciones' : 'inspecciones')->with('region.coordinador', 'supervisor', 'colaborador', 'consolidados');
+        $consulta = $this->acceso->inspecciones($usuario, $exportar ? 'exportar_inspecciones' : 'inspecciones')->with('region', 'supervisor', 'colaborador', 'coordinador', 'consolidados.coordinador');
+        app(\App\Sistema\ConsultaCampos::class)->buscarConRelaciones($consulta, $filtros['q'] ?? null,
+            ['inspecciones.id', 'colaborador_codigo', 'proceso_nombre', 'puesto'], [
+                'colaborador' => ['nombre'], 'supervisor' => ['name'], 'region' => ['nombre'],
+                'lineas' => ['producto_codigo', 'etiqueta'],
+            ]);
         foreach (['supervisor' => 'supervisor_id', 'region' => 'region_id'] as $filtro => $campo) {
             if (!empty($filtros[$filtro])) {
                 $consulta->where($campo, $filtros[$filtro]);
@@ -48,9 +54,8 @@ class InspeccionController extends Controller
         }
         if (!empty($filtros['coordinador'])) {
             $consulta->where(function ($q) use ($filtros) {
-                $q->where('coordinador_id', $filtros['coordinador'])
-                    ->orWhereHas('region', fn ($r) => $r->where('coordinador_id', $filtros['coordinador'])
-                        ->orWhereHas('coordinadoresAdicionales', fn ($u) => $u->whereKey($filtros['coordinador'])));
+                $q->whereHas('consolidados', fn ($c) => $c->where('consolidados.coordinador_id', $filtros['coordinador']))
+                    ->orWhere(fn ($i) => $i->whereDoesntHave('consolidados')->where('coordinador_id', $filtros['coordinador']));
             });
         }
         if (!empty($filtros['desde'])) {
@@ -65,7 +70,9 @@ class InspeccionController extends Controller
         $supervisores = $this->acceso->inspecciones($usuario)->distinct()->pluck('supervisor_id');
         $regiones = Region::whereIn('id', $this->acceso->inspecciones($usuario)->select('region_id'))->orderBy('nombre')->get();
         $opciones = app(RegionesCoordinacion::class)->opciones($regiones->modelKeys());
-        $coordinadores = $opciones->flatten(1)->pluck('id')->unique()->values();
+        $coordinadores = $opciones->flatten(1)->pluck('id')
+            ->merge($this->acceso->inspecciones($usuario)->whereNotNull('coordinador_id')->distinct()->pluck('coordinador_id'))
+            ->unique()->values();
         $procesos = ProcesoInspeccion::orderBy('nombre')->get();
         $personas = User::whereKey($supervisores->merge($coordinadores)->unique()->all())->get()->keyBy('id');
         $inspecciones = $consulta->latest('id')->paginate($this->acceso->puede($usuario, 'consolidar') ? 100 : 30)->withQueryString();
@@ -143,16 +150,9 @@ class InspeccionController extends Controller
                 $this->evidencia->validarCaptura($lineas, $porProducto, collect());
                 $fotos = $this->fotosDeProductos($lineas, $porProducto);
                 $directa = (bool) config('flujo.coordinacion_directa');
-                $opciones = app(RegionesCoordinacion::class)->opciones([(int) $region->id], bloquear: $directa)->get($region->id);
-                $coordinador = $directa && $region->coordinador_id
-                    ? $opciones->firstWhere('id', $region->coordinador_id)
-                    : null;
-                $coordinador ??= $opciones->count() === 1 ? $opciones->sole() : null;
-                if ($directa && $lineas->isNotEmpty() && !$coordinador) {
-                    throw ValidationException::withMessages(['region_id' => 'Configura un coordinador responsable activo para esta región antes de solicitar productos.']);
-                }
+                $coordinador = app(RegionesCoordinacion::class)->paraProceso($region->id, $proceso->id);
                 $fila = Inspeccion::create([
-                    'supervisor_id' => $usuario->id, 'coordinador_id' => $coordinador?->id,
+                    'supervisor_id' => $usuario->id, 'coordinador_id' => $coordinador->id,
                     'proceso_id' => $proceso->id, 'proceso_nombre' => $proceso->nombre,
                     'region_id' => $region->id, 'captura_regional' => true, 'observaciones' => $datos['observaciones'] ?? null,
                     'colaborador_codigo' => $colaborador->codigo, 'puesto' => $colaborador->puesto, 'fecha' => $datos['fecha'],
@@ -161,9 +161,9 @@ class InspeccionController extends Controller
                 $fila->lineas()->createMany($lineas->values()->all());
                 $fila->fotos()->createMany([...$archivos, ...$fotos]);
                 $this->acceso->registrarCaptura($usuario, $region->id, $fila->id);
-                app(Auditoria::class)->registrar('flujo', 'registrar_inspeccion', $fila->id, null, ['articulos' => count($lineas), 'proceso_id' => $proceso->id]);
+                app(Auditoria::class)->registrar('flujo', 'registrar_inspeccion', $fila->id, null, ['articulos' => count($lineas), 'coordinador_id' => $coordinador->id, 'proceso_id' => $proceso->id]);
 
-                if ($directa && $coordinador && $lineas->isNotEmpty()) {
+                if ($directa && $lineas->isNotEmpty()) {
                     app(ConsolidacionInspecciones::class)->generar($usuario, $coordinador, new Registros([$fila]),
                         'Inspección #'.$fila->id.' · '.Str::limit($colaborador->nombre, 130, ''),
                         $datos['fecha'], $datos['fecha'], directa: true);
@@ -301,7 +301,7 @@ class InspeccionController extends Controller
 
     public function show(Request $request, int $inspeccion)
     {
-        $inspeccion = $this->acceso->inspecciones($request->user())->with('supervisor', 'region', 'colaborador', 'lineas', 'fotos.responsable', 'consolidados')->findOrFail($inspeccion);
+        $inspeccion = $this->acceso->inspecciones($request->user())->with('supervisor', 'region', 'colaborador', 'lineas', 'fotos.responsable', 'coordinador', 'consolidados.coordinador')->findOrFail($inspeccion);
 
         $puedeEditar = (int) $inspeccion->supervisor_id === (int) $request->user()->id
             && $this->acceso->puede($request->user(), 'capturar')

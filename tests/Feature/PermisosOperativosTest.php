@@ -125,7 +125,9 @@ class PermisosOperativosTest extends TestCase
         $segundo->regionesOperativas()->attach([$this->norte->id, $this->sur->id]);
         $proceso = ProcesoInspeccion::firstOrFail();
         $this->actingAs($segundo)->post(route('flujo.inspecciones.store'), $this->datos($this->norte, $proceso))->assertSessionHasNoErrors();
-        $this->assertNull(Inspeccion::sole()->coordinador_id);
+        $this->assertSame($this->coordinador->id, Inspeccion::sole()->coordinador_id);
+        // Simula una captura anterior a la asignación automática.
+        Inspeccion::sole()->update(['coordinador_id' => null]);
         $inspeccion = Inspeccion::sole();
         $corte = CorteRequerimiento::create(['nombre' => 'Corte permisos QA', 'desde' => today(), 'hasta' => today(),
             'operador_id' => $this->operador->id]);

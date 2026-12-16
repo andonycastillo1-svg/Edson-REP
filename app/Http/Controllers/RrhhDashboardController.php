@@ -153,6 +153,7 @@ class RrhhDashboardController extends Controller
         abort_unless(app(Permisos::class)->permite($request->user(), 'alertas.consultar'), 403);
         [$query, $filtros] = $this->consulta($request);
         $alertas = $query->with(['colaborador.region', 'asignacionAnterior.entrega', 'incidencia.asignacion.entrega',
+            'asignacionAnterior.lote', 'asignacionAnterior.periodos.existencia', 'incidencia.asignacion.lote', 'incidencia.asignacion.periodos.existencia',
             'asignacionNueva.user', 'actuaciones' => fn ($q) => $q->with('usuario')->orderBy('id')])->latest()->get();
 
         return Excel::download(new AlertasRrhhExport($alertas, $request->user()->name, $filtros),
