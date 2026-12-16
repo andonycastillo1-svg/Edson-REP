@@ -40,6 +40,22 @@ class InventarioStockService
         $this->ajustar($bodegaId, $codigo, 'nuevo', $cantidad);
     }
 
+    /** Los lotes o unidades disponibles ya se registraron en la misma transacción. */
+    public function abrirSaldo(int $bodega, string $codigo, string $tipo, int $cantidad): void
+    {
+        $this->bloquearProducto($codigo);
+        if ($cantidad < 1 || !in_array($tipo, InventarioLifecycleService::CONDICIONES_DISPONIBLES, true)
+            || $this->inventario($bodega, $codigo, $tipo)->lockForUpdate()->first()) {
+            $this->requiereConciliacion($codigo, $bodega);
+        }
+        $detalle = $this->porUnidad() ? $this->existencias($bodega, $codigo, $tipo)->count()
+            : (int) $this->lotes->saldo($bodega, $codigo, $tipo)->sum('cantidad');
+        if ($detalle !== $cantidad) {
+            $this->requiereConciliacion($codigo, $bodega);
+        }
+        $this->ajustar($bodega, $codigo, $tipo, $cantidad);
+    }
+
     public function trasladar(int $origen, int $destino, string $codigo, int $cantidad): void
     {
         if ($origen === $destino) {

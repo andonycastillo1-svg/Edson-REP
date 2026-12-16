@@ -1,5 +1,7 @@
 # Compatibilidad de la aplicación con MariaDB y validación en HostGator
 
+> **Auditoría histórica del PR #117.** Para el esquema, seeders y apertura vigentes, sigue el [procedimiento de preproducción](PREPRODUCCION.md). Los conteos y hallazgos siguientes corresponden a la revisión anterior.
+
 [Dictamen](README.md) · [Migraciones](MIGRACIONES.md) · [Consultas](validacion.sql)
 
 **Resultado condicionado.** Hay evidencia de un esquema completo con MariaDB 11.8.9 local y Laravel sobre PDO MySQL, con `DB_CONNECTION=mysql`. No se consultó el servidor de la empresa. Faltan la versión, los límites, los permisos y el ensayo en un entorno equivalente al plan contratado. No se encontró una dependencia incondicional de sintaxis exclusiva de MySQL 8 en el recorrido revisado. La selección del controlador sí altera la estructura resultante.

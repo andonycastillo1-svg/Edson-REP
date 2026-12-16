@@ -59,9 +59,9 @@ class ColaboradorController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'codigo' => ['required', 'unique:colaboradores,codigo'],
-            'nombre' => ['required', 'max:255'],
-            'puesto' => ['required', 'max:255'],
+            'codigo' => ['required', 'string', 'max:20', 'unique:colaboradores,codigo'],
+            'nombre' => ['required', 'max:100'],
+            'puesto' => ['required', 'max:80'],
             'region_id' => ['nullable', 'integer', Rule::exists('regiones', 'id')->where('activa', true)],
             'estado' => ['required', 'in:Activo,Inactivo'],
         ]);
@@ -92,9 +92,9 @@ class ColaboradorController extends Controller
     public function update(Request $request, Colaborador $colaborador)
     {
         $data = $request->validate([
-            'codigo' => ['required', 'unique:colaboradores,codigo,'.$colaborador->codigo.',codigo'],
-            'nombre' => ['required', 'max:255'],
-            'puesto' => ['required', 'max:255'],
+            'codigo' => ['required', 'string', 'max:20', 'unique:colaboradores,codigo,'.$colaborador->codigo.',codigo'],
+            'nombre' => ['required', 'max:100'],
+            'puesto' => ['required', 'max:80'],
             'region_id' => ['nullable', 'integer', Rule::exists('regiones', 'id')->where(fn ($q) => $q
                 ->where(fn ($region) => $region->where('activa', true)->orWhere('id', $colaborador->region_id)))],
             'estado' => ['required', 'in:Activo,Inactivo'],

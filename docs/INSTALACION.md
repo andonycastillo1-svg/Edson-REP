@@ -1,6 +1,6 @@
 # Instalación
 
-> **Guía de desarrollo local.** Para una instalación nueva de la empresa, consultar primero [la auditoría](auditoria-bd/README.md) y [el procedimiento de instalación limpia](auditoria-bd/INSTALACION.md). El historial incluye operaciones que retiran índices y pueden eliminar asociaciones en una base poblada.
+> **Guía de desarrollo local.** Para una instalación nueva de la empresa, consultar primero [la auditoría](auditoria-bd/README.md) y [el procedimiento de instalación limpia](auditoria-bd/PREPRODUCCION.md). El historial incluye operaciones que retiran índices y pueden eliminar asociaciones en una base poblada.
 
 ## Requisitos
 
@@ -55,7 +55,7 @@ php artisan db:seed --class=RolesSeeder
 php artisan db:seed --class=AdminSeeder
 ```
 
-`DatabaseSeeder` genera una cuenta ficticia y no llama a los dos seeders anteriores. Excluir la siembra predeterminada de producción. Consultar los [requisitos de acceso inicial](auditoria-bd/INSTALACION.md).
+`DatabaseSeeder` solo inicializa los roles. La primera cuenta requiere ejecutar `AdminSeeder` explícitamente con los secretos temporales. Consultar los [requisitos de acceso inicial](auditoria-bd/PREPRODUCCION.md).
 
 ## Storage público
 

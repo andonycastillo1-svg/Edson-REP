@@ -1,5 +1,7 @@
 # Preparación y conciliación de los datos reales
 
+> **Auditoría histórica del PR #117.** Para el esquema, seeders y apertura vigentes, sigue el [procedimiento de preproducción](PREPRODUCCION.md). Los conteos y hallazgos siguientes corresponden a la revisión anterior.
+
 [Dictamen](README.md) · [Instalación y seeders](INSTALACION.md) · [Inventario](INVENTARIO.md) · [Comprobaciones](validacion.sql)
 
 **Decisión previa de Bodega y RR. HH.** Confirmar por escrito si las cantidades proporcionadas representan lo disponible físicamente a la fecha de corte o si incluyen artículos en poder de colaboradores. Identificar aparte mercancía en tránsito, pedidos sin recibir, daños, faltantes y bajas en trámite. Sin esa distinción no se puede aprobar el saldo inicial.

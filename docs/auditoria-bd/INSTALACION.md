@@ -1,5 +1,7 @@
 # Preparación de una instalación limpia
 
+> **Auditoría histórica del PR #117.** Para el esquema, seeders y apertura vigentes, sigue el [procedimiento de preproducción](PREPRODUCCION.md). Los conteos y hallazgos siguientes corresponden a la revisión anterior.
+
 [Dictamen](README.md) · [Carga de datos](CARGA.md) · [Respaldo y restauración](RESPALDO.md)
 
 **Procedimiento para una intervención futura y autorizada.** Los comandos se documentan para planificarla. Esta auditoría no ejecutó migraciones, seeders ni altas de usuarios. Una instalación limpia empieza en una base nueva e independiente. No reutilizar la de desarrollo, copiar un volcado con ejemplos ni intentar vaciar una existente.

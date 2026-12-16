@@ -19,37 +19,37 @@ use Illuminate\Validation\ValidationException;
 class VigenciaOperativa
 {
     /** Usar dentro de la transacción que crea la operación o la relación. */
-    public function bodegas(array $ids, string $campo = 'bodega_id'): void
+    public function bodegas(array $ids, string $campo = 'bodega_id', bool $bloquear = true): void
     {
         $ids = array_values(array_unique(array_map('intval', $ids)));
         if ($ids === []) {
             return;
         }
-        $filas = Bodega::whereKey($ids)->orderBy('id')->lockForUpdate()->get(['id', 'activo']);
+        $filas = Bodega::whereKey($ids)->orderBy('id')->when($bloquear, fn ($q) => $q->lockForUpdate())->get(['id', 'activo']);
         if ($filas->count() !== count($ids) || $filas->contains('activo', false)) {
             $this->impedir($campo, 'Selecciona únicamente bodegas activas.');
         }
     }
 
-    public function productos(array $codigos, string $campo = 'producto_codigo'): void
+    public function productos(array $codigos, string $campo = 'producto_codigo', bool $bloquear = true): void
     {
         $codigos = array_values(array_unique($codigos));
         if ($codigos === []) {
             return;
         }
-        $filas = Producto::whereKey($codigos)->orderBy('codigo')->lockForUpdate()->get(['codigo', 'activo']);
+        $filas = Producto::whereKey($codigos)->orderBy('codigo')->when($bloquear, fn ($q) => $q->lockForUpdate())->get(['codigo', 'activo']);
         if ($filas->count() !== count($codigos) || $filas->contains('activo', false)) {
             $this->impedir($campo, 'Selecciona únicamente productos activos.');
         }
     }
 
-    public function regiones(array $ids, string $campo = 'region_id'): void
+    public function regiones(array $ids, string $campo = 'region_id', bool $bloquear = true): void
     {
         $ids = array_values(array_unique(array_map('intval', $ids)));
         if ($ids === []) {
             return;
         }
-        $regiones = Region::whereKey($ids)->orderBy('id')->lockForUpdate()->get(['id', 'activa']);
+        $regiones = Region::whereKey($ids)->orderBy('id')->when($bloquear, fn ($q) => $q->lockForUpdate())->get(['id', 'activa']);
         if ($regiones->count() !== count($ids) || $regiones->contains(fn ($region) => !$region->activa)) {
             $this->impedir($campo, 'Selecciona únicamente regiones activas.');
         }
