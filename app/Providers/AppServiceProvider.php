@@ -2,8 +2,11 @@
 
 namespace App\Providers;
 
+use App\Services\IntegridadMigraciones;
 use App\Sistema\Permisos;
+use Illuminate\Database\Events\MigrationStarted;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -22,6 +25,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Event::listen(MigrationStarted::class, [IntegridadMigraciones::class, 'antesDeMigrar']);
+
         Blade::if('rutaDisponible', function (string $ruta): bool {
             $usuario = auth()->user();
 

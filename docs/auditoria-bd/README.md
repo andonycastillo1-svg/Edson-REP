@@ -1,5 +1,7 @@
 # Edson-REP · Auditoría de base de datos e instalación limpia
 
+> **Auditoría histórica del PR #117.** Para el esquema, seeders y apertura vigentes, sigue el [procedimiento de preproducción](PREPRODUCCION.md). Los conteos y hallazgos siguientes corresponden a la revisión anterior.
+
 **Versión revisada** · [main · 1f81a1b6df6d51da8ab2c80f880b27262af3ae23](https://github.com/andonycastillo1-svg/Edson-REP/commit/1f81a1b6df6d51da8ab2c80f880b27262af3ae23) · PR #117
 
 **Dictamen.** El esquema se pudo construir desde cero en un ensayo previo sobre MariaDB local. El resultado revisado contiene configuración inicial y ninguna operación ficticia. **La apertura de producción queda condicionada** a comprobar el alojamiento, controlar los seeders, validar las relaciones operativas y acordar cómo incorporar saldos y custodias anteriores. Migrar por sí solo deja únicamente el rol de coordinación y ninguna cuenta para entrar.

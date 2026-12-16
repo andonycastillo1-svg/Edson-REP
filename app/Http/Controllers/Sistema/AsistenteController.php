@@ -92,7 +92,7 @@ class AsistenteController extends Controller
                     $datos = $request->validate([
                         'region' => ['nullable', 'string', 'max:120'],
                         'bodega' => ['nullable', 'string', 'max:100'],
-                        'ubicacion' => ['nullable', 'string', 'max:255'],
+                        'ubicacion' => ['nullable', 'string', 'max:150'],
                     ]);
                     if (!empty($datos['region'])) {
                         $region = Region::firstOrCreate(['nombre' => $datos['region']]);

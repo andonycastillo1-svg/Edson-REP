@@ -106,7 +106,7 @@ class BodegaController extends Controller
         }
 
         $data = $request->validate([
-            'nombre' => ['required', 'string', 'max:150'],
+            'nombre' => ['required', 'string', 'max:100'],
             'ubicacion' => ['nullable', 'string', 'max:150'],
             'tipo' => ['required', 'in:Principal,Regional'],
         ]);
@@ -293,7 +293,7 @@ class BodegaController extends Controller
         $bodega = Bodega::findOrFail($id);
 
         $data = $request->validate([
-            'nombre' => ['required', 'string', 'max:150'],
+            'nombre' => ['required', 'string', 'max:100'],
             'ubicacion' => ['nullable', 'string', 'max:150'],
             'tipo' => ['required', 'in:Principal,Regional'],
         ]);
