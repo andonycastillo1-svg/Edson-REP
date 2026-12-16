@@ -1,0 +1,156 @@
+Tabla del modelo,Archivo,Línea,Método,Tipo,Tabla relacionada,Pivote,Referencias declaradas,Respaldo del esquema
+alertas_reemplazos_rrhh,app/Models/AlertaReemplazo.php,61,incidencia,BelongsTo,incidencias_inventario,,alertas_reemplazos_rrhh.incidencia_inventario_id → incidencias_inventario.id,FK
+alertas_reemplazos_rrhh,app/Models/AlertaReemplazo.php,66,actuaciones,HasMany,alerta_rrhh_actuaciones,,alerta_rrhh_actuaciones.alerta_id → alertas_reemplazos_rrhh.id,FK
+alertas_reemplazos_rrhh,app/Models/AlertaReemplazo.php,71,registrador,BelongsTo,users,,alertas_reemplazos_rrhh.registrado_por_user_id → users.id,FK
+alertas_reemplazos_rrhh,app/Models/AlertaReemplazo.php,76,asignacionAnterior,BelongsTo,asignaciones_inventarios,,alertas_reemplazos_rrhh.asignacion_anterior_id → asignaciones_inventarios.id,FK
+alertas_reemplazos_rrhh,app/Models/AlertaReemplazo.php,81,asignacionNueva,BelongsTo,asignaciones_inventarios,,alertas_reemplazos_rrhh.asignacion_nueva_id → asignaciones_inventarios.id,FK
+alertas_reemplazos_rrhh,app/Models/AlertaReemplazo.php,86,refaccion,BelongsTo,vehiculo_producto_asignaciones,,alertas_reemplazos_rrhh.vehiculo_producto_asignacion_id → vehiculo_producto_asignaciones.id,FK
+alertas_reemplazos_rrhh,app/Models/AlertaReemplazo.php,136,colaborador,BelongsTo,colaboradores,,alertas_reemplazos_rrhh.colaborador_codigo → colaboradores.codigo,Relación lógica
+alertas_reemplazos_rrhh,app/Models/AlertaReemplazo.php,141,producto,BelongsTo,productos,,alertas_reemplazos_rrhh.producto_codigo → productos.codigo,Relación lógica
+alerta_rrhh_actuaciones,app/Models/AlertaRrhhActuacion.php,13,usuario,BelongsTo,users,,alerta_rrhh_actuaciones.usuario_id → users.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,73,lote,BelongsTo,inventario_lotes_operativos,,asignaciones_inventarios.lote_operativo_id → inventario_lotes_operativos.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,125,entrega,BelongsTo,entregas_inventario,,asignaciones_inventarios.grupo_asignacion → entregas_inventario.id,Relación lógica
+asignaciones_inventarios,app/Models/AsignacionInventario.php,130,despachoLinea,HasOne,despacho_regional_lineas,,despacho_regional_lineas.asignacion_id → asignaciones_inventarios.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,135,requerimiento,BelongsTo,consolidado_necesidades,,asignaciones_inventarios.requerimiento_id → consolidado_necesidades.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,140,incidencias,HasMany,incidencias_inventario,,incidencias_inventario.asignacion_id → asignaciones_inventarios.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,145,colaborador,BelongsTo,colaboradores,,asignaciones_inventarios.colaborador_codigo → colaboradores.codigo,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,150,producto,BelongsTo,productos,,asignaciones_inventarios.producto_codigo → productos.codigo,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,155,bodega,BelongsTo,bodegas,,asignaciones_inventarios.bodega_id → bodegas.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,160,user,BelongsTo,users,,asignaciones_inventarios.user_id → users.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,166,archivosFirmados,HasMany,asignacion_inventario_archivos,,asignacion_inventario_archivos.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,171,evidencias,HasMany,asignacion_inventario_archivos,,asignacion_inventario_archivos.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,177,pdfsAsignacionFirmados,HasMany,asignacion_inventario_archivos,,asignacion_inventario_archivos.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,183,imagenesEntrega,HasMany,asignacion_inventario_archivos,,asignacion_inventario_archivos.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,189,pdfAsignacionFirmado,HasOne,asignacion_inventario_archivos,,asignacion_inventario_archivos.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,196,movimientos,HasMany,asignacion_movimientos,,asignacion_movimientos.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,201,estadoHistorial,HasMany,asignacion_estado_historiales,,asignacion_estado_historiales.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,210,periodos,HasMany,asignacion_periodos,,asignacion_periodos.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignaciones_inventarios,app/Models/AsignacionInventario.php,215,movimientoInicial,HasOne,asignacion_movimientos,,asignacion_movimientos.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignacion_inventario_archivos,app/Models/AsignacionInventarioArchivo.php,25,asignacion,BelongsTo,asignaciones_inventarios,,asignacion_inventario_archivos.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignacion_inventario_archivos,app/Models/AsignacionInventarioArchivo.php,30,subidoPor,BelongsTo,users,,asignacion_inventario_archivos.subido_por_user_id → users.id,FK
+asignacion_movimientos,app/Models/AsignacionMovimiento.php,49,asignacion,BelongsTo,asignaciones_inventarios,,asignacion_movimientos.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignacion_movimientos,app/Models/AsignacionMovimiento.php,54,bodegaRetorno,BelongsTo,bodegas,,asignacion_movimientos.bodega_retorno_id → bodegas.id,FK
+asignacion_movimientos,app/Models/AsignacionMovimiento.php,59,user,BelongsTo,users,,asignacion_movimientos.user_id → users.id,FK
+asignacion_periodos,app/Models/AsignacionPeriodo.php,24,asignacion,BelongsTo,asignaciones_inventarios,,asignacion_periodos.asignacion_inventario_id → asignaciones_inventarios.id,FK
+asignacion_periodos,app/Models/AsignacionPeriodo.php,25,existencia,BelongsTo,inventario_existencias,,asignacion_periodos.inventario_existencia_id → inventario_existencias.id,FK
+asignacion_periodos,app/Models/AsignacionPeriodo.php,26,bodegaRetorno,BelongsTo,bodegas,,asignacion_periodos.bodega_retorno_id → bodegas.id,FK
+asignaciones_vehiculos,app/Models/AsignacionVehiculo.php,31,vehiculo,BelongsTo,vehiculos,,asignaciones_vehiculos.vehiculo_vin → vehiculos.vin,FK
+asignaciones_vehiculos,app/Models/AsignacionVehiculo.php,36,colaborador,BelongsTo,colaboradores,,asignaciones_vehiculos.colaborador_codigo → colaboradores.codigo,FK
+asignaciones_vehiculos,app/Models/AsignacionVehiculo.php,41,productos,HasMany,vehiculo_producto_asignaciones,,vehiculo_producto_asignaciones.asignacion_vehiculo_id → asignaciones_vehiculos.id,FK
+asignaciones_vehiculos,app/Models/AsignacionVehiculo.php,46,pdfAsignacionFirmado,HasOne,asignacion_vehiculo_archivos,,asignacion_vehiculo_archivos.asignacion_vehiculo_id → asignaciones_vehiculos.id,FK
+asignaciones_vehiculos,app/Models/AsignacionVehiculo.php,52,pdfDevolucionFirmado,HasOne,asignacion_vehiculo_archivos,,asignacion_vehiculo_archivos.asignacion_vehiculo_id → asignaciones_vehiculos.id,FK
+asignacion_vehiculo_archivos,app/Models/AsignacionVehiculoArchivo.php,21,asignacion,BelongsTo,asignaciones_vehiculos,,asignacion_vehiculo_archivos.asignacion_vehiculo_id → asignaciones_vehiculos.id,FK
+asignacion_vehiculo_archivos,app/Models/AsignacionVehiculoArchivo.php,26,subidoPor,BelongsTo,users,,asignacion_vehiculo_archivos.subido_por_user_id → users.id,FK
+bajas_personal,app/Models/BajaPersonal.php,40,colaborador,BelongsTo,colaboradores,,bajas_personal.colaborador_codigo → colaboradores.codigo,FK
+bajas_personal,app/Models/BajaPersonal.php,45,region,BelongsTo,regiones,,bajas_personal.region_id → regiones.id,FK
+bajas_personal,app/Models/BajaPersonal.php,50,bodega,BelongsTo,bodegas,,bajas_personal.bodega_id → bodegas.id,FK
+bajas_personal,app/Models/BajaPersonal.php,55,receptor,BelongsTo,users,,bajas_personal.recibido_por → users.id,FK
+bajas_personal,app/Models/BajaPersonal.php,60,verificador,BelongsTo,users,,bajas_personal.verificado_por → users.id,FK
+bajas_personal,app/Models/BajaPersonal.php,65,responsableCierre,BelongsTo,users,,bajas_personal.cerrado_por → users.id,FK
+bajas_personal,app/Models/BajaPersonal.php,70,lineas,HasMany,bajas_personal_lineas,,bajas_personal_lineas.baja_id → bajas_personal.id,FK
+bajas_personal,app/Models/BajaPersonal.php,75,actuaciones,HasMany,bajas_personal_actuaciones,,bajas_personal_actuaciones.baja_id → bajas_personal.id,FK
+bajas_personal_actuaciones,app/Models/BajaPersonalActuacion.php,15,usuario,BelongsTo,users,,bajas_personal_actuaciones.user_id → users.id,FK
+bodegas,app/Models/Bodega.php,24,inventarios,HasMany,inventarios,,inventarios.bodega_id → bodegas.id,FK
+bodegas,app/Models/Bodega.php,29,movimientosOrigen,HasMany,movimientos,,movimientos.bodega_origen_id → bodegas.id,FK
+bodegas,app/Models/Bodega.php,34,movimientosDestino,HasMany,movimientos,,movimientos.bodega_destino_id → bodegas.id,FK
+colaboradores,app/Models/Colaborador.php,24,region,BelongsTo,regiones,,colaboradores.region_id → regiones.id,FK
+colaboradores,app/Models/Colaborador.php,29,asignaciones,HasMany,asignaciones_inventarios,,asignaciones_inventarios.colaborador_codigo → colaboradores.codigo,FK
+consolidados,app/Models/Consolidado.php,28,coordinador,BelongsTo,users,,consolidados.coordinador_id → users.id,FK
+consolidados,app/Models/Consolidado.php,29,aprobador,BelongsTo,users,,consolidados.aprobado_por → users.id,FK
+consolidados,app/Models/Consolidado.php,30,operador,BelongsTo,users,,consolidados.operador_id → users.id,FK
+consolidados,app/Models/Consolidado.php,32,corte,BelongsTo,cortes_requerimientos,,consolidados.corte_id → cortes_requerimientos.id,FK
+consolidados,app/Models/Consolidado.php,37,inspecciones,BelongsToMany,inspecciones,consolidado_inspeccion,consolidado_inspeccion.consolidado_id → consolidados.id · consolidado_inspeccion.inspeccion_id → inspecciones.id,FK + FK
+consolidados,app/Models/Consolidado.php,42,lineas,HasMany,consolidado_lineas,,consolidado_lineas.consolidado_id → consolidados.id,FK
+consolidados,app/Models/Consolidado.php,47,participantes,HasMany,consolidado_colaboradores,,consolidado_colaboradores.consolidado_id → consolidados.id,FK
+consolidados,app/Models/Consolidado.php,52,eventos,HasMany,consolidado_eventos,,consolidado_eventos.consolidado_id → consolidados.id,FK
+consolidados,app/Models/Consolidado.php,57,constancias,BelongsToMany,constancias_gerencia,consolidado_constancia,consolidado_constancia.consolidado_id → consolidados.id · consolidado_constancia.constancia_id → constancias_gerencia.id,FK + FK
+consolidado_colaboradores,app/Models/ConsolidadoColaborador.php,15,consolidado,BelongsTo,consolidados,,consolidado_colaboradores.consolidado_id → consolidados.id,FK
+consolidado_colaboradores,app/Models/ConsolidadoColaborador.php,17,colaborador,BelongsTo,colaboradores,,consolidado_colaboradores.colaborador_codigo → colaboradores.codigo,FK
+consolidado_colaboradores,app/Models/ConsolidadoColaborador.php,19,region,BelongsTo,regiones,,consolidado_colaboradores.region_id → regiones.id,FK
+consolidado_colaboradores,app/Models/ConsolidadoColaborador.php,21,necesidades,HasMany,consolidado_necesidades,,consolidado_necesidades.consolidado_colaborador_id → consolidado_colaboradores.id,FK
+consolidado_eventos,app/Models/ConsolidadoEvento.php,12,consolidado,BelongsTo,consolidados,,consolidado_eventos.consolidado_id → consolidados.id,FK
+consolidado_eventos,app/Models/ConsolidadoEvento.php,14,user,BelongsTo,users,,consolidado_eventos.user_id → users.id,FK
+consolidado_lineas,app/Models/ConsolidadoLinea.php,12,producto,BelongsTo,productos,,consolidado_lineas.producto_codigo → productos.codigo,FK
+consolidado_necesidades,app/Models/ConsolidadoNecesidad.php,17,participante,BelongsTo,consolidado_colaboradores,,consolidado_necesidades.consolidado_colaborador_id → consolidado_colaboradores.id,FK
+consolidado_necesidades,app/Models/ConsolidadoNecesidad.php,19,producto,BelongsTo,productos,,consolidado_necesidades.producto_codigo → productos.codigo,FK
+consolidado_necesidades,app/Models/ConsolidadoNecesidad.php,21,fotos,HasMany,inspeccion_fotos,,inspeccion_fotos.consolidado_necesidad_id → consolidado_necesidades.id,FK
+consolidado_necesidades,app/Models/ConsolidadoNecesidad.php,23,asignaciones,HasMany,asignaciones_inventarios,,asignaciones_inventarios.requerimiento_id → consolidado_necesidades.id,FK
+constancias_gerencia,app/Models/ConstanciaGerencia.php,13,consolidados,BelongsToMany,consolidados,consolidado_constancia,consolidado_constancia.constancia_id → constancias_gerencia.id · consolidado_constancia.consolidado_id → consolidados.id,FK + FK
+cortes_requerimientos,app/Models/CorteRequerimiento.php,20,operador,BelongsTo,users,,cortes_requerimientos.operador_id → users.id,FK
+cortes_requerimientos,app/Models/CorteRequerimiento.php,25,inspecciones,BelongsToMany,inspecciones,corte_inspeccion,corte_inspeccion.corte_id → cortes_requerimientos.id · corte_inspeccion.inspeccion_id → inspecciones.id,FK + FK
+cortes_requerimientos,app/Models/CorteRequerimiento.php,30,consolidados,HasMany,consolidados,,consolidados.corte_id → cortes_requerimientos.id,FK
+delegaciones_operativas,app/Models/DelegacionOperativa.php,20,titular,BelongsTo,users,,delegaciones_operativas.titular_id → users.id,FK
+delegaciones_operativas,app/Models/DelegacionOperativa.php,25,sustituto,BelongsTo,users,,delegaciones_operativas.sustituto_id → users.id,FK
+delegaciones_operativas,app/Models/DelegacionOperativa.php,30,autorizador,BelongsTo,users,,delegaciones_operativas.autorizada_por → users.id,FK
+delegaciones_operativas,app/Models/DelegacionOperativa.php,35,regiones,BelongsToMany,regiones,delegacion_region,delegacion_region.delegacion_id → delegaciones_operativas.id · delegacion_region.region_id → regiones.id,FK + FK
+delegaciones_operativas,app/Models/DelegacionOperativa.php,40,bodegas,BelongsToMany,bodegas,delegacion_bodega,delegacion_bodega.delegacion_id → delegaciones_operativas.id · delegacion_bodega.bodega_id → bodegas.id,FK + FK
+despachos_regionales,app/Models/DespachoRegional.php,15,region,BelongsTo,regiones,,despachos_regionales.region_id → regiones.id,FK
+despachos_regionales,app/Models/DespachoRegional.php,16,bodega,BelongsTo,bodegas,,despachos_regionales.bodega_id → bodegas.id,FK
+despachos_regionales,app/Models/DespachoRegional.php,17,destino,BelongsTo,bodegas,,despachos_regionales.bodega_destino_id → bodegas.id,FK
+despachos_regionales,app/Models/DespachoRegional.php,18,emisor,BelongsTo,users,,despachos_regionales.enviado_por → users.id,FK
+despachos_regionales,app/Models/DespachoRegional.php,19,receptor,BelongsTo,users,,despachos_regionales.recibido_por → users.id,FK
+despachos_regionales,app/Models/DespachoRegional.php,20,lineas,HasMany,despacho_regional_lineas,,despacho_regional_lineas.despacho_id → despachos_regionales.id,FK
+despacho_regional_lineas,app/Models/DespachoRegionalLinea.php,17,asignacion,BelongsTo,asignaciones_inventarios,,despacho_regional_lineas.asignacion_id → asignaciones_inventarios.id,FK
+despacho_regional_lineas,app/Models/DespachoRegionalLinea.php,18,despacho,BelongsTo,despachos_regionales,,despacho_regional_lineas.despacho_id → despachos_regionales.id,FK
+entregas_inventario,app/Models/EntregaInventario.php,40,asignaciones,HasMany,asignaciones_inventarios,,asignaciones_inventarios.grupo_asignacion → entregas_inventario.id,Relación lógica
+entregas_inventario,app/Models/EntregaInventario.php,45,documentos,HasMany,asignacion_inventario_archivos,,asignacion_inventario_archivos.grupo_entrega → entregas_inventario.id,FK
+entregas_inventario,app/Models/EntregaInventario.php,50,confirmador,BelongsTo,users,,entregas_inventario.confirmada_por → users.id,FK
+entregas_inventario,app/Models/EntregaInventario.php,55,impresor,BelongsTo,users,,entregas_inventario.primera_impresion_por → users.id,FK
+entregas_inventario,app/Models/EntregaInventario.php,60,responsableEntrega,BelongsTo,users,,entregas_inventario.responsable_entrega_id → users.id,FK
+inspeccion_fotos,app/Models/FotoInspeccion.php,14,necesidad,BelongsTo,consolidado_necesidades,,inspeccion_fotos.consolidado_necesidad_id → consolidado_necesidades.id,FK
+inspeccion_fotos,app/Models/FotoInspeccion.php,15,responsable,BelongsTo,users,,inspeccion_fotos.cargada_por → users.id,FK
+importaciones_asignacion,app/Models/ImportacionAsignacion.php,15,consolidado,BelongsTo,consolidados,,importaciones_asignacion.consolidado_id → consolidados.id,FK
+incidencias_inventario,app/Models/IncidenciaInventario.php,33,asignacion,BelongsTo,asignaciones_inventarios,,incidencias_inventario.asignacion_id → asignaciones_inventarios.id,FK
+incidencias_inventario,app/Models/IncidenciaInventario.php,38,registrador,BelongsTo,users,,incidencias_inventario.registrado_por → users.id,FK
+incidencias_inventario,app/Models/IncidenciaInventario.php,43,archivoSubidoPor,BelongsTo,users,,incidencias_inventario.archivo_subido_por → users.id,FK
+incidencias_inventario,app/Models/IncidenciaInventario.php,48,alerta,HasOne,alertas_reemplazos_rrhh,,alertas_reemplazos_rrhh.incidencia_inventario_id → incidencias_inventario.id,FK
+inspecciones,app/Models/Inspeccion.php,15,proceso,BelongsTo,procesos_inspeccion,,inspecciones.proceso_id → procesos_inspeccion.id,FK
+inspecciones,app/Models/Inspeccion.php,17,supervisor,BelongsTo,users,,inspecciones.supervisor_id → users.id,FK
+inspecciones,app/Models/Inspeccion.php,18,coordinador,BelongsTo,users,,inspecciones.coordinador_id → users.id,FK
+inspecciones,app/Models/Inspeccion.php,19,region,BelongsTo,regiones,,inspecciones.region_id → regiones.id,FK
+inspecciones,app/Models/Inspeccion.php,20,colaborador,BelongsTo,colaboradores,,inspecciones.colaborador_codigo → colaboradores.codigo,FK
+inspecciones,app/Models/Inspeccion.php,21,consolidados,BelongsToMany,consolidados,consolidado_inspeccion,consolidado_inspeccion.inspeccion_id → inspecciones.id · consolidado_inspeccion.consolidado_id → consolidados.id,FK + FK
+inspecciones,app/Models/Inspeccion.php,23,lineas,HasMany,inspeccion_lineas,,inspeccion_lineas.inspeccion_id → inspecciones.id,FK
+inspecciones,app/Models/Inspeccion.php,28,fotos,HasMany,inspeccion_fotos,,inspeccion_fotos.inspeccion_id → inspecciones.id,FK
+inventarios,app/Models/Inventario.php,19,producto,BelongsTo,productos,,inventarios.producto_codigo → productos.codigo,FK
+inventarios,app/Models/Inventario.php,24,bodega,BelongsTo,bodegas,,inventarios.bodega_id → bodegas.id,FK
+inventario_existencias,app/Models/InventarioExistencia.php,21,producto,BelongsTo,productos,,inventario_existencias.producto_codigo → productos.codigo,FK
+inventario_existencias,app/Models/InventarioExistencia.php,22,bodega,BelongsTo,bodegas,,inventario_existencias.bodega_id → bodegas.id,FK
+inventario_existencias,app/Models/InventarioExistencia.php,23,periodos,HasMany,asignacion_periodos,,asignacion_periodos.inventario_existencia_id → inventario_existencias.id,FK
+movimientos,app/Models/Movimiento.php,22,bodegaOrigen,BelongsTo,bodegas,,movimientos.bodega_origen_id → bodegas.id,FK
+movimientos,app/Models/Movimiento.php,27,bodegaDestino,BelongsTo,bodegas,,movimientos.bodega_destino_id → bodegas.id,FK
+movimientos,app/Models/Movimiento.php,32,producto,BelongsTo,productos,,movimientos.producto_codigo → productos.codigo,FK
+operaciones,app/Models/Operacion.php,42,detalles,HasMany,operacion_detalles,,operacion_detalles.operacion_id → operaciones.id,FK
+operaciones,app/Models/Operacion.php,47,bodegaOrigen,BelongsTo,bodegas,,operaciones.bodega_origen_id → bodegas.id,FK
+operaciones,app/Models/Operacion.php,52,bodegaDestino,BelongsTo,bodegas,,operaciones.bodega_destino_id → bodegas.id,FK
+operaciones,app/Models/Operacion.php,57,creador,BelongsTo,users,,operaciones.creado_por → users.id,FK
+operaciones,app/Models/Operacion.php,62,aprobador,BelongsTo,users,,operaciones.aprobado_por → users.id,FK
+operaciones,app/Models/Operacion.php,67,rechazador,BelongsTo,users,,operaciones.rechazado_por → users.id,FK
+operacion_detalles,app/Models/OperacionDetalle.php,29,operacion,BelongsTo,operaciones,,operacion_detalles.operacion_id → operaciones.id,FK
+operacion_detalles,app/Models/OperacionDetalle.php,35,producto,BelongsTo,productos,,operacion_detalles.producto_codigo → productos.codigo,FK
+regiones,app/Models/Region.php,13,coordinadoresAdicionales,BelongsToMany,users,region_coordinador_operativo,region_coordinador_operativo.region_id → regiones.id · region_coordinador_operativo.user_id → users.id,FK + FK
+regiones,app/Models/Region.php,18,coordinador,BelongsTo,users,,regiones.coordinador_id → users.id,FK
+roles,app/Models/Role.php,20,usuarios,HasMany,users,,users.role_id → roles.id,FK
+roles,app/Models/Role.php,25,reglasSistema,HasMany,sistema_permisos_rol,,sistema_permisos_rol.role_id → roles.id,FK
+users,app/Models/User.php,33,role,BelongsTo,roles,,users.role_id → roles.id,FK
+users,app/Models/User.php,45,reglasSistema,HasMany,sistema_permisos_usuario,,sistema_permisos_usuario.user_id → users.id,FK
+users,app/Models/User.php,65,coordinador,BelongsTo,users,,users.coordinador_id → users.id,FK
+users,app/Models/User.php,70,regionesCoordinadas,HasMany,regiones,,regiones.coordinador_id → users.id,FK
+users,app/Models/User.php,75,regionesOperativas,BelongsToMany,regiones,region_usuario_operativa,region_usuario_operativa.user_id → users.id · region_usuario_operativa.region_id → regiones.id,FK + FK
+users,app/Models/User.php,80,bodega,BelongsTo,bodegas,,users.bodega_id → bodegas.id,FK
+users,app/Models/User.php,85,creator,BelongsTo,users,,users.created_by → users.id,FK
+users,app/Models/User.php,90,supervisoresAsignados,BelongsToMany,users,almacenista_supervisores,almacenista_supervisores.almacenista_id → users.id · almacenista_supervisores.supervisor_id → users.id,FK + FK
+users,app/Models/User.php,100,almacenistasAsignados,BelongsToMany,users,almacenista_supervisores,almacenista_supervisores.supervisor_id → users.id · almacenista_supervisores.almacenista_id → users.id,FK + FK
+vehiculo_producto_archivos,app/Models/VehiculoProductoArchivo.php,21,asignacion,BelongsTo,vehiculo_producto_asignaciones,,vehiculo_producto_archivos.vehiculo_producto_asignacion_id → vehiculo_producto_asignaciones.id,FK
+vehiculo_producto_archivos,app/Models/VehiculoProductoArchivo.php,26,subidoPor,BelongsTo,users,,vehiculo_producto_archivos.subido_por_user_id → users.id,Columna local ausente
+vehiculo_producto_asignaciones,app/Models/VehiculoProductoAsignacion.php,41,asignacionVehiculo,BelongsTo,asignaciones_vehiculos,,vehiculo_producto_asignaciones.asignacion_vehiculo_id → asignaciones_vehiculos.id,FK
+vehiculo_producto_asignaciones,app/Models/VehiculoProductoAsignacion.php,42,vehiculo,BelongsTo,vehiculos,,vehiculo_producto_asignaciones.vehiculo_vin → vehiculos.vin,FK
+vehiculo_producto_asignaciones,app/Models/VehiculoProductoAsignacion.php,43,producto,BelongsTo,productos,,vehiculo_producto_asignaciones.producto_codigo → productos.codigo,FK
+vehiculo_producto_asignaciones,app/Models/VehiculoProductoAsignacion.php,44,bodega,BelongsTo,bodegas,,vehiculo_producto_asignaciones.bodega_id → bodegas.id,FK
+vehiculo_producto_asignaciones,app/Models/VehiculoProductoAsignacion.php,45,asignadoPor,BelongsTo,users,,vehiculo_producto_asignaciones.asignado_por_user_id → users.id,FK
+vehiculo_producto_asignaciones,app/Models/VehiculoProductoAsignacion.php,46,cerradoPor,BelongsTo,users,,vehiculo_producto_asignaciones.cerrado_por_user_id → users.id,FK
+vehiculo_producto_asignaciones,app/Models/VehiculoProductoAsignacion.php,47,colaboradorResponsable,BelongsTo,colaboradores,,vehiculo_producto_asignaciones.colaborador_responsable_codigo → colaboradores.codigo,FK
+vehiculo_producto_asignaciones,app/Models/VehiculoProductoAsignacion.php,49,archivosFirmados,HasMany,vehiculo_producto_archivos,,vehiculo_producto_archivos.vehiculo_producto_asignacion_id → vehiculo_producto_asignaciones.id,FK
+vehiculo_producto_asignaciones,app/Models/VehiculoProductoAsignacion.php,50,pdfAsignacionFirmado,HasOne,vehiculo_producto_archivos,,vehiculo_producto_archivos.vehiculo_producto_asignacion_id → vehiculo_producto_asignaciones.id,FK
+vehiculo_producto_asignaciones,app/Models/VehiculoProductoAsignacion.php,51,pdfDevolucionFirmado,HasOne,vehiculo_producto_archivos,,vehiculo_producto_archivos.vehiculo_producto_asignacion_id → vehiculo_producto_asignaciones.id,FK
+sistema_campos,app/Sistema/Campo.php,28,opciones,HasMany,sistema_campo_opciones,,sistema_campo_opciones.campo_id → sistema_campos.id,FK

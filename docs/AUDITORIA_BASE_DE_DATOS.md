@@ -1,5 +1,7 @@
 # Auditoría técnica de la base de datos de Edson-REP
 
+> **Informe histórico.** Para preparar una base nueva con las 81 migraciones de la versión del PR #117, consultar la [auditoría de MariaDB e instalación limpia](auditoria-bd/README.md).
+
 **Alcance.** Código y migraciones desde `main` en `1c34b6d`, más las migraciones aditivas de permisos, relaciones, procesos, delegaciones y alcance de inventario de esta rama. Se desplegó el esquema anterior y después se aplicó la migración nueva en una base local MySQL 8.4 desechable. Se leyó `information_schema` para verificar tablas, índices y claves. El informe cubre el esquema versionado. El volumen de registros, el uso por integraciones externas y el catálogo efectivo de producción quedan por confirmar.
 
 ## Conclusiones y prioridades
