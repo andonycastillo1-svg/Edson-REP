@@ -145,12 +145,11 @@
                             $nombreUsuario = $u->name ?? $u->nombre ?? 'Sin nombre';
                             $rolNombre = $u->role->nombre ?? 'Sin rol';
 
-                            $roleClasses = match(strtolower($rolNombre)) {
-                                'administrador', 'admin' => 'bg-indigo-50 text-indigo-700 border-indigo-200',
-                                'rrhh' => 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200',
-                                'supervisor', 'coordinador' => 'bg-sky-50 text-sky-700 border-sky-200',
-                                'almacenista', 'encargado' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
-                                'consultas' => 'bg-amber-50 text-amber-700 border-amber-200',
+                            $roleClasses = match($u->role?->ambito()) {
+                                1 => 'bg-indigo-50 text-indigo-700 border-indigo-200',
+                                2 => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                                3, 5 => 'bg-sky-50 text-sky-700 border-sky-200',
+                                4 => 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200',
                                 default => 'bg-slate-50 text-slate-700 border-slate-200',
                             };
 

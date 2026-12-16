@@ -18,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -52,10 +53,58 @@ class SeguridadController extends Controller
         return view('sistema.rol', compact('rol', 'usuarioRol', 'catalogo', 'reglas', 'efectivos'));
     }
 
+    // Validar bajo el bloqueo de Seguridad::cambiar, también al crear o editar desde el formulario anterior.
+    private function nombreRol(string $nombre, ?Role $rol = null): string
+    {
+        if ($rol && $nombre === $rol->nombre) {
+            return $nombre;
+        }
+
+        $nombre = Str::squish($nombre);
+        if (!preg_match('/[\p{L}\p{N}]/u', $nombre) || preg_match('/[<>\p{C}]/u', $nombre)) {
+            throw ValidationException::withMessages(['nombre' => 'Escribe un nombre válido con letras o números.']);
+        }
+        $clave = preg_replace('/[^a-z0-9]/', '', strtolower(Str::ascii($nombre)));
+        if (in_array($clave, ['superadmin', 'superadministrador', 'superadministradora'], true)) {
+            throw ValidationException::withMessages(['nombre' => 'Superadministrador es una autorización personal y no puede usarse como nombre de rol.']);
+        }
+
+        if (Role::query()->when($rol, fn ($q) => $q->whereKeyNot($rol->id))
+            ->whereRaw('LOWER(TRIM(nombre)) = LOWER(?)', [$nombre])->exists()) {
+            throw ValidationException::withMessages(['nombre' => 'Ya existe un rol con ese nombre. Revisa también los roles inactivos.']);
+        }
+
+        return $nombre;
+    }
+
+    public function renombrarRol(Request $request, Role $rol)
+    {
+        $data = $request->validate([
+            'nombre' => ['required', 'string', 'max:50'],
+            'current_password' => ['required', 'string', 'max:255'],
+            'activo' => ['missing'],
+            'descripcion' => ['missing'],
+            'ambito_operativo' => ['missing'],
+            'reglas' => ['missing'],
+        ]);
+
+        $this->seguridad->cambiar($request->user(), $data['current_password'], function () use ($rol, $data) {
+            $rol = Role::lockForUpdate()->findOrFail($rol->id);
+            $antes = $rol->only('nombre');
+            $rol->nombre = $this->nombreRol($data['nombre'], $rol);
+            if ($rol->isDirty('nombre')) {
+                $rol->save();
+                $this->auditoria->registrar('seguridad', 'renombrar_rol', $rol->id, $antes, $rol->only('nombre'));
+            }
+        });
+
+        return redirect()->route('sistema.rol', $rol)->with('ok', 'Nombre del rol guardado.');
+    }
+
     public function crearRol(Request $request)
     {
         $data = $request->validate([
-            'nombre' => ['required', 'string', 'max:50', 'unique:roles,nombre'],
+            'nombre' => ['required', 'string', 'max:50'],
             'descripcion' => ['nullable', 'string', 'max:500'],
             'ambito_operativo' => ['required', 'integer', Rule::in(array_keys(CatalogoPermisos::AMBITOS))],
             'copiar_rol' => ['nullable', 'integer', Rule::exists('roles', 'id')->where('activo', true)],
@@ -63,6 +112,7 @@ class SeguridadController extends Controller
         ]);
 
         $rol = $this->seguridad->cambiar($request->user(), $data['current_password'], function () use ($data) {
+            $data['nombre'] = $this->nombreRol($data['nombre']);
             $nuevo = Role::create(Arr::only($data, ['nombre', 'descripcion', 'ambito_operativo']));
             if (!empty($data['copiar_rol'])) {
                 $base = Role::where('activo', true)->lockForUpdate()->findOrFail($data['copiar_rol']);
@@ -89,7 +139,7 @@ class SeguridadController extends Controller
     public function actualizarRol(Request $request, Role $rol)
     {
         $data = $request->validate([
-            'nombre' => ['required', 'string', 'max:50', Rule::unique('roles', 'nombre')->ignore($rol->id)],
+            'nombre' => ['sometimes', 'required', 'string', 'max:50'],
             'descripcion' => ['nullable', 'string', 'max:500'],
             'activo' => ['required', 'boolean'],
             'reglas' => ['nullable', 'array'],
@@ -98,7 +148,10 @@ class SeguridadController extends Controller
         ]);
 
         $this->seguridad->cambiar($request->user(), $data['current_password'], function () use ($rol, $data) {
-            $rol = Role::findOrFail($rol->id);
+            $rol = Role::lockForUpdate()->findOrFail($rol->id);
+            if (isset($data['nombre'])) {
+                $data['nombre'] = $this->nombreRol($data['nombre'], $rol);
+            }
             if (!$data['activo'] && DB::table('sistema_superadministradores')->where('activo', true)
                 ->whereIn('user_id', $rol->usuarios()->select('id'))->exists()) {
                 throw ValidationException::withMessages(['activo' => 'El rol contiene Superadministradores activos.']);

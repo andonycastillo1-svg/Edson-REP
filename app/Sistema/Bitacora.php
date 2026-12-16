@@ -37,6 +37,7 @@ class Bitacora
             'opcion_campo' => 'Actualizar opción de lista',
             'guardar_campo' => 'Guardar valor de un campo',
             'crear_rol' => 'Crear rol',
+            'renombrar_rol' => 'Renombrar rol',
             'actualizar_rol' => 'Actualizar rol',
             'permiso_rol' => 'Cambiar permiso de un rol',
             'permiso_usuario' => 'Cambiar acceso de una cuenta',
