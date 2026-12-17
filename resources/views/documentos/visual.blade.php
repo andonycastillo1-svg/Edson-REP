@@ -1,5 +1,9 @@
 @php
     $visual = $formato['visual'];
+    $papel = $formato['papel'] ?? 'letter';
+    [$nombrePapel, $anchoPapel, $altoPapel] = \App\Services\DisenoDocumento::PAPELES[$papel];
+    $camposDocumento = app(\App\Services\DisenoDocumento::class)->campos($tipoDocumento ?? 'asignacion');
+    $valoresDocumento = ['empresa' => $formato['empresa'], 'referencia' => $referencia] + $datos;
 @endphp
 <!doctype html>
 <html lang="es">
@@ -7,9 +11,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $formato['titulo'] }}</title>
-    @include('documentos.estilos-asignacion')
+    @include('documentos.estilos-visual')
     <style>
-        @page { size: letter; margin: {{ $visual['margen'] }}pt; }
+        @page { size: {{ $papel }}; margin: {{ $visual['margen'] }}pt; }
         body { margin: 0; font: 10pt "DejaVu Sans", sans-serif; }
         .ep-salto { page-break-before: always; break-before: page; }
         .ep-visor { display: none; }
@@ -17,7 +21,7 @@
             body { background: #e9eff6; }
             .ep-visor { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 12px; background: #13365c; color: white; }
             .ep-visor button, .ep-visor a { background: white; color: #174c82; font: bold 14px sans-serif; text-decoration: none; border: 0; border-radius: 7px; padding: 10px 14px; cursor: pointer; }
-            .ep-carta { box-sizing: border-box; min-height: 11in; width: 8.5in; max-width: 100%; margin: 18px auto; padding: min({{ $visual['margen'] }}pt, 5vw); background: white; box-shadow: 0 3px 14px #1234; }
+            .ep-carta { box-sizing: border-box; min-height: {{ $altoPapel }}in; width: {{ $anchoPapel }}in; max-width: 100%; margin: 18px auto; padding: min({{ $visual['margen'] }}pt, 5vw); background: white; box-shadow: 0 3px 14px #1234; }
             .ep-salto { border-top: 1px dashed #9cadc0; padding-top: 14px; }
         }
     </style>
@@ -25,9 +29,9 @@
 <body>
     @unless($pdfServidor ?? false)
         <div class="ep-visor">
-            Carta · 8.5 × 11 pulgadas
+            {{ $nombrePapel }}
             @unless($portatil ?? false)
-                <a href="{{ request()->fullUrlWithQuery(['pdf' => 1]) }}">Descargar PDF</a>
+                <a href="{{ $urlDescarga ?? request()->fullUrlWithQuery(['pdf' => 1]) }}">Descargar PDF</a>
             @endunless
             <button type="button" onclick="window.print()">Imprimir / Guardar PDF</button>
         </div>
@@ -44,7 +48,7 @@
                  style="margin-left: {{ $izquierda }}%; margin-right: {{ $resto - $izquierda }}%; padding-bottom: {{ $bloque['separacion'] }}pt">
                 <div class="ep-bloque ep-{{ $bloque['tipo'] }}"
                      style="font-family: '{{ $bloque['fuente'] }}'; font-size: {{ $bloque['tamano'] }}pt; text-align: {{ $bloque['alineacion'] }}; padding: {{ $bloque['relleno'] }}pt; border: {{ $bloque['borde'] }}pt solid #426487">
-                    @include('documentos.bloque-asignacion', ['tipoBloque' => $bloque['tipo'], 'texto' => $bloque['texto']])
+                    @include('documentos.bloque', ['tipoBloque' => $bloque['tipo'], 'texto' => $bloque['texto'], 'campo' => $bloque['campo'] ?? null, 'imagen' => $bloque['imagen'] ?? null])
                 </div>
             </div>
         @endforeach

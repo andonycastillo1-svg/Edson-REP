@@ -25,7 +25,8 @@
         ...($valor ? [$fila->costoAcreditado() !== null ? \App\Sistema\IdentidadEmpresa::simbolo($formato['moneda'] ?? null).' '.number_format((float) $fila->costoAcreditado(), 2) : 'Desconocido'] : []),
     ]);
 @endphp
-@include(isset($formato['visual']) ? 'documentos.asignacion-visual' : 'documentos.hoja', [
+@include(isset($formato['visual']) ? 'documentos.visual' : 'documentos.hoja', [
+    'tipoDocumento' => 'asignacion', 'fechaDocumento' => ($entrega?->salida_en ?? $primera->fecha)?->format('d/m/Y'),
     'referencia' => 'Asignación · '.$grupo,
     'firmantes' => [$asignadorNombre, $colaborador->nombre],
     'puestosFirmantes' => [null, in_array('puesto', $visible, true) ? $colaborador->puesto : null],

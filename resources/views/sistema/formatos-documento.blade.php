@@ -1,6 +1,7 @@
 <x-sistema.pagina titulo="Plantillas de documentos" configuracion>
     @if($tipo === null)
-        <x-sistema.panel>
+        <div><a class="ui-btn-primary" href="{{ route('sistema.documentos.personalizados.crear') }}">+ Crear documento</a></div>
+        <x-sistema.panel titulo="Documentos operativos">
             <div class="ui-table-scroll" tabindex="0" role="region" aria-label="Plantillas disponibles">
                 <table class="ui-table">
                     <thead><tr><th scope="col">Documento</th><th scope="col">Plantilla</th><th scope="col">Versión activa</th><th scope="col">Actualización</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
@@ -16,10 +17,8 @@
                                 <td>{{ isset($version->created_at) ? app(\App\Sistema\IdentidadEmpresa::class)->fecha($version->created_at)->format('d/m/Y H:i') : '—' }}</td>
                                 <td><span class="ui-badge ui-badge-success">Vigente</span></td>
                                 <td><div class="flex flex-wrap gap-2">
-                                    @if($clave === 'asignacion')
-                                        <a href="{{ route('sistema.documentos.editor') }}" class="ui-btn-primary">Editor visual</a>
-                                    @endif
-                                    <a href="{{ route('sistema.documentos', ['tipo' => $clave]) }}" class="ui-btn-secondary">{{ $clave === 'asignacion' ? 'Plantilla clásica' : 'Editar' }}</a>
+                                    <a href="{{ route('sistema.documentos.editor', $clave) }}" class="ui-btn-primary">Editor visual</a>
+                                    <a href="{{ route('sistema.documentos', ['tipo' => $clave]) }}" class="ui-btn-secondary">Plantilla clásica</a>
                                     <a target="_blank" rel="noopener" href="{{ route('sistema.documentos.version', [$clave, $version->id ?? 0]) }}" class="ui-link self-center">Vista previa</a>
                                 </div></td>
                             </tr>
@@ -28,16 +27,30 @@
                 </table>
             </div>
         </x-sistema.panel>
+        <x-sistema.panel titulo="Documentos personalizados">
+            <ul class="divide-y divide-slate-200">
+                @forelse($personalizados as $documento)
+                    <li class="flex flex-wrap items-center justify-between gap-2 py-3">
+                        <div>
+                            <a class="ui-link font-semibold" href="{{ route('sistema.documentos.personalizados.editar', $documento['tipo']) }}">{{ $documento['nombre'] }}</a>
+                            <p class="text-sm">{{ $documento['descripcion'] ?? '' }}</p>
+                        </div>
+                        <span class="ui-badge">{{ !$documento['activo'] ? 'Desactivado' : ($documento['version'] ? 'Publicado' : 'Borrador') }}</span>
+                    </li>
+                @empty
+                    <li class="text-sm">Aún no hay documentos personalizados.</li>
+                @endforelse
+            </ul>
+            {{ $personalizados->links() }}
+        </x-sistema.panel>
     @else
     <div><a href="{{ route('sistema.documentos') }}" class="ui-btn-secondary">Ver todas las plantillas</a></div>
-    @if($tipo === 'asignacion')
         <div class="flex flex-wrap items-center gap-3">
-            <a class="ui-btn-primary" href="{{ route('sistema.documentos.editor') }}">Editor visual</a>
+            <a class="ui-btn-primary" href="{{ route('sistema.documentos.editor', $tipo) }}">Editor visual</a>
             @isset($formato['visual'])
                 <p class="text-sm">Hay un diseño visual vigente. Publicar este formulario activará la plantilla clásica para las nuevas hojas.</p>
             @endisset
         </div>
-    @endif
     <x-sistema.panel :titulo="$vigente->id ? 'Versión vigente #'.$vigente->id : 'Formato corporativo inicial'">
         <form method="POST" enctype="multipart/form-data" action="{{ route('sistema.documentos.publicar', $tipo) }}" class="space-y-3">
             @csrf
@@ -94,9 +107,7 @@
                     @forelse($versiones as $version)
                         <tr>
                             <th scope="row">#{{ $version->id }}
-                                @if($tipo === 'asignacion')
-                                    <span class="ui-badge">{{ isset(json_decode($version->configuracion)->visual) ? 'Visual' : 'Clásica' }}</span>
-                                @endif
+                                <span class="ui-badge">{{ isset(json_decode($version->configuracion)->visual) ? 'Visual' : 'Clásica' }}</span>
                             </th>
                             <td>{{ app(\App\Sistema\IdentidadEmpresa::class)->fecha($version->created_at)->format('d/m/Y H:i') }}</td>
                             <td>{{ $version->id === $vigente->id ? 'Vigente' : 'Histórica' }}</td>

@@ -1,13 +1,20 @@
 <x-app-layout>
-    @section('title', 'Editor visual de asignaciones')
-    @include('documentos.estilos-asignacion')
-    <div class="editor-hoja" data-editor-asignacion
+    @section('title', 'Editor visual de '.$formato['titulo'])
+    @php
+        $papel = $formato['papel'] ?? 'letter';
+        [$nombrePapel, $anchoPapel, $altoPapel] = \App\Services\DisenoDocumento::PAPELES[$papel];
+        $valoresCampos = ['empresa' => $formato['empresa'], 'referencia' => $referencia] + $datos;
+    @endphp
+    @include('documentos.estilos-visual')
+    <div class="editor-hoja" data-editor-documento
          data-config="{{ json_encode(compact('catalogo', 'base', 'inicial', 'borrador'), JSON_THROW_ON_ERROR) }}"
-         data-pie="{{ $formato['pie'] }}" data-url="{{ route('sistema.documentos.editor') }}">
+         data-pie="{{ $formato['pie'] }}" data-url="{{ route('sistema.documentos.editor', $tipo) }}"
+         data-revision="{{ $personalizado['revision'] ?? '' }}" data-papel="{{ json_encode([$anchoPapel, $altoPapel]) }}"
+         data-campos="{{ json_encode($valoresCampos, JSON_THROW_ON_ERROR) }}">
         <div class="ev-cabecera">
             <div>
                 <a class="ui-link text-sm" href="{{ route('sistema.documentos') }}">‹ Plantillas de documentos</a>
-                <h1 class="ui-page-title">Hoja de asignación</h1>
+                <h1 class="ui-page-title">{{ $formato['titulo'] }}</h1>
             </div>
             <div class="ev-botones">
                 <button type="button" class="ui-btn-secondary" data-accion="borrador">Guardar borrador</button>
@@ -17,7 +24,7 @@
         </div>
         <div class="ev-estado">
             <span data-estado role="status" aria-live="polite">Cargando el editor…</span>
-            <a class="ui-link" href="{{ route('sistema.documentos', ['tipo' => 'asignacion']) }}">Plantilla clásica e historial</a>
+            <a class="ui-link" href="{{ $personalizado ? route('sistema.documentos.personalizados.editar', $tipo) : route('sistema.documentos', ['tipo' => $tipo]) }}">{{ $personalizado ? 'Datos del documento e historial' : 'Plantilla clásica e historial' }}</a>
         </div>
         <div class="ev-borrador" data-anterior hidden>
             Hay un borrador de una versión anterior.
@@ -39,6 +46,7 @@
                     <label>Márgenes <output data-margen-valor></output>
                         <input data-margen type="range" min="18" max="60" aria-label="Márgenes en puntos">
                     </label>
+                    @unless($personalizado)
                     <label>Productos de muestra
                         <select data-cantidad class="ui-input">
                             <option value="2">2 productos</option>
@@ -47,12 +55,13 @@
                         </select>
                     </label>
                     <p>La cantidad se aplica al PDF de prueba.</p>
+                    @endunless
                 </div>
                 <button type="button" class="ui-link" data-accion="reiniciar">Volver al diseño vigente</button>
             </aside>
             <section class="ev-centro" aria-label="Hoja de edición">
                 <div class="ev-regla">
-                    <span>Carta · 8.5 × 11 in</span>
+                    <span>{{ $nombrePapel }}</span>
                     <div class="ev-botones">
                         <button type="button" aria-label="Alejar" data-accion="menos">−</button>
                         <button type="button" title="Ajustar a la ventana" data-accion="ajustar" data-zoom>100%</button>
@@ -75,9 +84,22 @@
                     <textarea rows="3" maxlength="1500" class="ui-input" data-prop="texto"></textarea>
                     <small>Solo texto simple. Deja en blanco para heredar el texto de la plantilla.</small>
                 </label>
+                <label data-editar-tabla>Contenido de la tabla
+                    <textarea rows="4" maxlength="1500" class="ui-input" data-prop="textoTabla"></textarea>
+                    <small>La primera línea contiene los títulos. Usa | para separar columnas y una línea por fila.</small>
+                </label>
+                <label data-editar-campo>Campo dinámico
+                    <select class="ui-input" data-prop="campo">
+                        @foreach($camposDinamicos as $clave => $nombre)<option value="{{ $clave }}">{{ $nombre }}</option>@endforeach
+                    </select>
+                </label>
+                <label data-editar-imagen>Imagen
+                    <input class="ui-input" type="file" data-imagen accept="image/png,image/jpeg">
+                    <small>PNG o JPEG. La imagen se ajusta al ancho del bloque.</small>
+                </label>
                 <label data-tipografia>Tipografía
                     <select class="ui-input" data-prop="fuente">
-                        @foreach(\App\Services\DisenoAsignacion::FUENTES as $fuente)
+                        @foreach(\App\Services\DisenoDocumento::FUENTES as $fuente)
                             <option>{{ $fuente }}</option>
                         @endforeach
                     </select>
@@ -102,13 +124,13 @@
 
         @foreach($catalogo as $tipo => $info)
             <template data-modelo="{{ $tipo }}">
-                @include('documentos.bloque-asignacion', ['tipoBloque' => $tipo, 'texto' => null])
+                @include('documentos.bloque', ['tipoBloque' => $tipo, 'texto' => null])
             </template>
         @endforeach
         <dialog data-publicar class="ev-dialogo" aria-label="Publicar versión">
             <form method="dialog" class="space-y-4">
                 <h2>Publicar versión</h2>
-                <p>El diseño se aplicará a las nuevas hojas de asignación. Se conservarán los documentos ya emitidos.</p>
+                <p>El diseño se aplicará a las próximas emisiones de este documento.</p>
                 <x-sistema.confirmacion />
                 <p role="alert" data-error></p>
                 <div class="ev-botones">
@@ -120,10 +142,10 @@
         <dialog data-pdf class="ev-dialogo ev-pdf" aria-label="Vista previa PDF">
             <div class="ev-cabecera">
                 <h2>Vista previa PDF</h2>
-                <a class="ui-link" download="muestra-asignacion.pdf">Descargar muestra</a>
+                <a class="ui-link" download="muestra-documento.pdf">Descargar muestra</a>
                 <button type="button" class="ui-btn-secondary" data-accion="cerrar">Cerrar</button>
             </div>
-            <iframe title="PDF de muestra de la asignación"></iframe>
+            <iframe title="PDF de muestra del documento"></iframe>
         </dialog>
     </div>
 </x-app-layout>

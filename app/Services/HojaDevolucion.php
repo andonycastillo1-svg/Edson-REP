@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\AsignacionInventarioArchivo;
 use App\Models\AsignacionMovimiento;
-use Dompdf\Dompdf;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
@@ -28,12 +27,7 @@ class HojaDevolucion
     public static function pdf(Collection $movimientos, string $grupo): string
     {
         $formato = app(FormatosDocumento::class)->emitir('devolucion', $grupo);
-        $pdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans', 'defaultMediaType' => 'print']);
-        $pdf->setPaper('letter');
-        $pdf->loadHtml(self::vista($movimientos, $grupo, $formato)->with('pdfServidor', true)->render());
-        $pdf->render();
-
-        return $pdf->output();
+        return PdfDocumento::generar(self::vista($movimientos, $grupo, $formato));
     }
 
     public static function guardar(string $grupo, string $ruta): void

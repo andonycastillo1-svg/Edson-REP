@@ -5,6 +5,7 @@ use App\Http\Controllers\Sistema\ConfiguracionController;
 use App\Http\Controllers\Sistema\AsistenteController;
 use App\Http\Controllers\Sistema\DatosController;
 use App\Http\Controllers\Sistema\FormatoDocumentoController;
+use App\Http\Controllers\Sistema\DocumentoPersonalizadoController;
 use App\Http\Controllers\Sistema\DelegacionController;
 use App\Http\Controllers\Sistema\SeguridadController;
 use App\Http\Controllers\Sistema\VigenciaController;
@@ -36,11 +37,20 @@ Route::name('sistema.')->middleware(['auth', 'auto.logout'])->group(function () 
         Route::get('/', [ConfiguracionController::class, 'index'])->middleware('sistema.permiso:configuracion')->name('configuracion');
         Route::controller(FormatoDocumentoController::class)->prefix('plantillas-documentos')->group(function () {
             Route::get('/', 'index')->name('documentos');
-            Route::middleware('sistema.permiso:seguridad')->prefix('asignacion/editor')->group(function () {
+            Route::middleware('sistema.permiso:seguridad')->prefix('{tipo}/editor')->group(function () {
                 Route::get('/', 'editor')->name('documentos.editor');
                 Route::post('{accion}', 'guardarDiseno')->whereIn('accion', ['muestra', 'borrador', 'publicar'])
                     ->middleware('throttle:20,1')->name('documentos.editor.accion');
             });
+            Route::controller(DocumentoPersonalizadoController::class)->middleware('sistema.permiso:seguridad')
+                ->prefix('personalizados')->name('documentos.personalizados.')->group(function () {
+                    Route::get('crear', 'crear')->name('crear');
+                    Route::post('/', 'guardar')->middleware('throttle:20,1')->name('guardar');
+                    Route::get('{tipo}', 'editar')->name('editar');
+                    Route::get('{tipo}/emisiones/{registro}', 'descargar')->middleware('throttle:20,1')->name('descargar');
+                    Route::post('{tipo}/{accion}', 'administrar')->whereIn('accion', ['editar', 'duplicar', 'estado', 'eliminar', 'generar'])
+                        ->middleware('throttle:20,1')->name('accion');
+                });
             Route::get('{tipo}/versiones/{version}', 'consultarVersion')->whereNumber('version')->middleware('throttle:20,1')->name('documentos.version');
             Route::post('{tipo}/versiones/{version}', 'restaurar')->whereNumber('version')->middleware('throttle:20,1')->name('documentos.restaurar');
             Route::post('{tipo}/vista-previa', 'vistaPrevia')->middleware('throttle:20,1')->name('documentos.vista_previa');

@@ -12,7 +12,7 @@ use App\Services\DevolucionPorBaja;
 use App\Services\DevolverCustodiaCompleta;
 use App\Services\FormatosDocumento;
 use App\Sistema\Permisos;
-use Dompdf\Dompdf;
+use App\Services\PdfDocumento;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
@@ -120,15 +120,7 @@ class BajaPersonalController extends Controller
         }
 
         $plantilla = $formatos->emitir('devolucion', 'baja-'.$registro->id);
-        $pdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans', 'defaultMediaType' => 'print']);
-        $pdf->setPaper('letter');
-        $pdf->loadHtml(view('bajas.pdf', compact('registro', 'plantilla'))->render());
-        $pdf->render();
-
-        return response($pdf->output(), 200, [
-            'Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$nombre.'.pdf"',
-            'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
-        ]);
+        return PdfDocumento::descargar(view('bajas.pdf', compact('registro', 'plantilla')), $nombre);
     }
 
     private function registro(\App\Models\User $usuario, int $id): BajaPersonal

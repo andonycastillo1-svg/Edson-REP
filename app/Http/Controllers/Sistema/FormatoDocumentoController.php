@@ -3,7 +3,8 @@
 namespace App\Http\Controllers\Sistema;
 
 use App\Http\Controllers\Controller;
-use App\Services\DisenoAsignacion;
+use App\Services\DisenoDocumento;
+use App\Services\DocumentosPersonalizados;
 use App\Services\FormatosDocumento;
 use App\Services\PdfDocumento;
 use App\Sistema\Ajustes;
@@ -18,7 +19,10 @@ use Illuminate\Validation\ValidationException;
 
 class FormatoDocumentoController extends Controller
 {
-    public function __construct(private FormatosDocumento $formatos) {}
+    public function __construct(
+        private FormatosDocumento $formatos,
+        private DocumentosPersonalizados $personalizados,
+    ) {}
 
     public function index(Request $request)
     {
@@ -27,7 +31,9 @@ class FormatoDocumentoController extends Controller
         if ($tipo === null) {
             $tipos = collect(FormatosDocumento::TIPOS)->map(fn ($nombre, $clave) => $this->formatos->vigente($clave));
 
-            return view('sistema.formatos-documento', compact('tipo', 'tipos'));
+            $personalizados = $this->personalizados->listar();
+
+            return view('sistema.formatos-documento', compact('tipo', 'tipos', 'personalizados'));
         }
         abort_unless(is_string($tipo) && isset(FormatosDocumento::TIPOS[$tipo]), 404);
         $vigente = $this->formatos->vigente($tipo);
@@ -77,61 +83,72 @@ class FormatoDocumentoController extends Controller
             ]);
         });
 
-        return redirect()->route('sistema.documentos', ['tipo' => $tipo])->with('ok', 'Plantilla vigente actualizada.');
+        $destino = isset(FormatosDocumento::TIPOS[$tipo])
+            ? route('sistema.documentos', ['tipo' => $tipo])
+            : route('sistema.documentos.personalizados.editar', $tipo);
+
+        return redirect($destino)->with('ok', 'Plantilla vigente actualizada.');
     }
 
     private function version(Request $request, string $tipo, int $version): object
     {
         abort_unless(app(Permisos::class)->esSuperadministrador($request->user()), 403);
-        abort_unless(isset(FormatosDocumento::TIPOS[$tipo]), 404);
+        if (!isset(FormatosDocumento::TIPOS[$tipo])) {
+            $this->personalizados->buscar($tipo);
+        }
 
         return DB::table('documento_formatos')->where('tipo', $tipo)->where('id', $version)->firstOrFail();
     }
 
-    public function editor(Request $request, DisenoAsignacion $editor, Ajustes $ajustes)
+    public function editor(Request $request, string $tipo, DisenoDocumento $editor, Ajustes $ajustes)
     {
-        $vigente = $this->formatos->vigente('asignacion');
-        $formato = $this->formatos->fusionar('asignacion', $vigente->configuracion);
-        $borrador = $ajustes->leer('borrador.asignacion.'.$request->user()->id);
-        $catalogo = $editor->catalogo();
+        $personalizado = isset(FormatosDocumento::TIPOS[$tipo]) ? null : $this->personalizados->buscar($tipo);
+        abort_if($personalizado && !$personalizado['activo'], 409, 'El documento está desactivado.');
+        $vigente = $this->formatos->vigente($tipo);
+        $formato = $this->formatoEditor($tipo, $vigente, $personalizado);
+        $borrador = $ajustes->leer('borrador.'.$tipo.'.'.$request->user()->id);
+        $catalogo = $editor->catalogo($tipo);
+        $camposDinamicos = $editor->campos($tipo);
         $base = (int) $vigente->id;
-        $inicial = $formato['visual'] ?? $editor->inicial();
+        $inicial = $formato['visual'] ?? $editor->inicial($tipo);
         if ($borrador && $borrador['base'] !== $base && $borrador['diseno'] == $inicial) {
             $borrador = null;
         }
 
-        return view('sistema.editor-asignacion', compact('base', 'inicial', 'borrador', 'catalogo')
-            + $this->datosMuestra('asignacion', $formato, 2, true));
+        return view('sistema.editor-documento', compact('tipo', 'base', 'inicial', 'borrador', 'catalogo', 'personalizado', 'camposDinamicos')
+            + $this->datosMuestra($tipo, $formato, 2, true));
     }
 
-    public function guardarDiseno(Request $request, string $accion, DisenoAsignacion $editor, Seguridad $seguridad, Auditoria $auditoria)
+    public function guardarDiseno(Request $request, string $tipo, string $accion, DisenoDocumento $editor, Seguridad $seguridad, Auditoria $auditoria)
     {
         $datos = $request->validate([
             'base' => ['required', 'integer', 'min:0'],
             'cantidad' => ['sometimes', 'integer', 'between:1,100'],
+            'revision' => ['nullable', 'uuid'],
         ]);
-        $diseno = $editor->validar($request->input('diseno'), $accion === 'publicar');
+        $diseno = $editor->validar($request->input('diseno'), $accion === 'publicar', $tipo);
         $base = (int) $datos['base'];
         $usuario = $request->user();
+        $revision = $datos['revision'] ?? null;
 
         if ($accion === 'muestra') {
-            $vigente = $this->baseEditor($base);
-            $formato = $this->formatos->fusionar('asignacion', $vigente->configuracion);
+            [$vigente, $personalizado] = $this->baseEditor($tipo, $base, $revision);
+            $formato = $this->formatoEditor($tipo, $vigente, $personalizado);
             $formato['visual'] = $diseno;
 
-            return $this->muestra($request, 'asignacion', $formato, $datos['cantidad'] ?? 2, true);
+            return $this->muestra($request, $tipo, $formato, $datos['cantidad'] ?? 2, true);
         }
 
         if ($accion === 'borrador') {
-            DB::transaction(function () use ($seguridad, $usuario, $base, $diseno, $auditoria) {
+            DB::transaction(function () use ($seguridad, $usuario, $tipo, $base, $revision, $diseno, $auditoria) {
                 $seguridad->bloquear();
                 abort_unless(app(Permisos::class)->esSuperadministrador($usuario->fresh()), 403);
-                $this->baseEditor($base);
+                $this->baseEditor($tipo, $base, $revision);
                 DB::table('sistema_ajustes')->upsert([[
-                    'clave' => 'borrador.asignacion.'.$usuario->id,
+                    'clave' => 'borrador.'.$tipo.'.'.$usuario->id,
                     'valor' => json_encode(compact('base', 'diseno'), JSON_THROW_ON_ERROR),
                 ]], ['clave'], ['valor']);
-                $auditoria->registrar('seguridad', 'guardar_borrador_asignacion', $usuario->id, null, ['version' => $base]);
+                $auditoria->registrar('seguridad', 'guardar_borrador_documento', $tipo, null, ['version' => $base]);
             });
 
             return response()->json(['mensaje' => 'Borrador guardado.']);
@@ -139,34 +156,55 @@ class FormatoDocumentoController extends Controller
 
         abort_unless($accion === 'publicar', 404);
         $clave = $request->validate(['current_password' => ['required', 'string', 'max:255']])['current_password'];
-        $version = $seguridad->cambiar($usuario, $clave, function ($actor) use ($base, $diseno, $auditoria) {
-            $vigente = $this->baseEditor($base);
+        $version = $seguridad->cambiar($usuario, $clave, function ($actor) use ($tipo, $base, $revision, $diseno, $auditoria) {
+            [$vigente, $personalizado] = $this->baseEditor($tipo, $base, $revision);
             // Copiar solo la configuración explícita. La identidad se fija al emitir cada hoja.
             $config = json_decode($vigente->configuracion ?? '{}', true, flags: JSON_THROW_ON_ERROR);
             $config['visual'] = $diseno;
 
-            return $this->publicarVersion('asignacion', $config, $actor->id, $auditoria);
+            if ($personalizado) {
+                $config = array_replace($config, $this->datosPersonalizados($personalizado));
+            }
+
+            return $this->publicarVersion($tipo, $config, $actor->id, $auditoria);
         });
 
         return response()->json(['mensaje' => 'Versión #'.$version.' publicada.', 'version' => $version]);
     }
 
-    private function baseEditor(int $base): object
+    private function formatoEditor(string $tipo, object $vigente, ?array $personalizado): array
     {
-        $vigente = $this->formatos->vigente('asignacion');
+        $formato = $this->formatos->fusionar($tipo, $vigente->configuracion);
+
+        return $personalizado ? $this->datosPersonalizados($personalizado) + $formato : $formato;
+    }
+
+    private function datosPersonalizados(array $documento): array
+    {
+        return ['titulo' => $documento['nombre'], 'papel' => $documento['papel'], 'introduccion' => $documento['descripcion'] ?? ''];
+    }
+
+    private function baseEditor(string $tipo, int $base, ?string $revision): array
+    {
+        $personalizado = isset(FormatosDocumento::TIPOS[$tipo]) ? null : $this->personalizados->buscar($tipo);
+        abort_if($personalizado && !$personalizado['activo'], 409, 'El documento está desactivado.');
+        if ($personalizado && $personalizado['revision'] !== $revision) {
+            throw ValidationException::withMessages(['base' => 'Cambió la configuración del documento. Recarga el editor.']);
+        }
+        $vigente = $this->formatos->vigente($tipo);
         if ((int) $vigente->id !== $base) {
             throw ValidationException::withMessages([
                 'base' => 'Cambió la versión publicada. Recarga el editor y revisa la nueva base.',
             ]);
         }
 
-        return $vigente;
+        return [$vigente, $personalizado];
     }
 
     private function muestra(Request $request, string $tipo, array $formato, int $cantidad = 1, bool $pdf = false)
     {
-        $vista = view(isset($formato['visual']) ? 'documentos.asignacion-visual' : 'documentos.hoja',
-            $this->datosMuestra($tipo, $formato, $cantidad, isset($formato['visual'])));
+        $vista = view(isset($formato['visual']) ? 'documentos.visual' : 'documentos.hoja',
+            $this->datosMuestra($tipo, $formato, $cantidad, isset($formato['visual'])) + ['portatil' => !isset(FormatosDocumento::TIPOS[$tipo])]);
 
         return ($pdf || $request->boolean('pdf')) ? PdfDocumento::descargar($vista, 'muestra-'.$tipo) : $vista;
     }
@@ -183,7 +221,14 @@ class FormatoDocumentoController extends Controller
             ...(in_array('recepcion', $visible, true) ? ['Fecha de recepción' => now()->format('d/m/Y H:i')] : []),
             ...(in_array('observaciones', $visible, true) ? ['Observaciones' => 'Información de muestra'] : []),
         ];
-        if ($visual) {
+        if (!isset(FormatosDocumento::TIPOS[$tipo])) {
+            $datosMuestra = [
+                'razon_social' => 'Empresa de ejemplo S.A.', 'direccion' => 'Calle de muestra',
+                'telefono' => '0000-0000', 'correo_corporativo' => 'contacto@example.invalid',
+                'responsable' => 'Responsable Demo', 'colaborador' => 'Ana Campo Demo', 'codigo' => 'DEMO-014',
+                'puesto' => 'Técnica de campo', 'region' => 'Norte Demo',
+            ];
+        } elseif ($visual && $tipo === 'asignacion') {
             $datosMuestra += [
                 'Bodega de salida' => 'Bodega Norte Demo',
                 'Responsable de entrega' => 'Responsable Demo',
@@ -194,8 +239,13 @@ class FormatoDocumentoController extends Controller
         $columnas = ['Código', 'Producto', 'Cantidad'];
         $articulo = ['BOTA-DEMO', 'Bota de seguridad', 2];
         if ($tipo === 'devolucion') {
-            $columnas[] = 'Condición';
-            $articulo[] = 'Buen estado';
+            if ($visual) {
+                array_splice($columnas, 2, 0, ['Bodega de origen', 'Condición']);
+                array_splice($articulo, 2, 0, ['Bodega Norte Demo', 'Buen estado']);
+            } else {
+                $columnas[] = 'Condición';
+                $articulo[] = 'Buen estado';
+            }
         }
         if (in_array('vida', $visible, true)) {
             $columnas[] = 'Vida útil al entregar';
@@ -205,14 +255,18 @@ class FormatoDocumentoController extends Controller
             $columnas[] = 'Costo unitario';
             $articulo[] = IdentidadEmpresa::simbolo($formato['moneda'] ?? null).' 55.00';
         }
+        if ($visual && $tipo === 'asignacion') {
+            $datosMuestra['Código de identificación'] = $datosMuestra['Código'];
+        }
+
         $filas = [$articulo];
         for ($i = 2; $i <= $cantidad; $i++) {
             $filas[] = array_replace($articulo, [0 => 'DEMO-'.$i, 1 => $i % 2 ? 'Camisa operativa' : 'Guantes de protección']);
         }
 
         return [
-            'formato' => $formato, 'referencia' => 'Muestra · Datos ficticios',
-            'datos' => $datosMuestra, 'columnas' => $columnas, 'filas' => $filas,
+            'formato' => $formato, 'referencia' => 'Muestra · Datos ficticios', 'tipoDocumento' => $tipo,
+            'datos' => $datosMuestra, 'fechaDocumento' => now()->format('d/m/Y'), 'columnas' => $columnas, 'filas' => $filas,
             'firmantes' => ['Responsable Demo', 'Ana Campo Demo'],
             'puestosFirmantes' => $tipo === 'asignacion' ? [null, $datosMuestra['Puesto'] ?? null] : null,
         ];
