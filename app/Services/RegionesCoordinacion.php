@@ -2,10 +2,13 @@
 
 namespace App\Services;
 
+use App\Models\Inspeccion;
 use App\Models\ProcesoInspeccion;
 use App\Models\Region;
 use App\Models\User;
+use App\Sistema\Auditoria;
 use App\Sistema\Permisos;
+use App\Sistema\Seguridad;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -19,12 +22,8 @@ class RegionesCoordinacion
         $consulta = DB::table('region_coordinador_operativo')->whereIn('region_id', $filas->modelKeys())
             ->orderBy('region_id')->orderBy('user_id');
         $adicionales = ($bloquear ? $consulta->lockForUpdate() : $consulta)->get();
-        $consulta = User::deAmbito(5)->whereKey($filas->pluck('coordinador_id')->merge($adicionales->pluck('user_id'))->filter()->unique()->all())->orderBy('id');
-        $permisos = app(Permisos::class);
-        $activos = ($bloquear ? $consulta->lockForUpdate() : $consulta)->with('role.reglasSistema', 'reglasSistema')->get()
-            ->filter(fn (User $usuario) => $permisos->permite($usuario, 'flujo.consolidados') && $permisos->permite($usuario, 'flujo.revisar')
-                && (!$paraCaptura || $permisos->permite($usuario, 'flujo.aprobar')))
-            ->keyBy('id');
+        $idsUsuarios = $filas->pluck('coordinador_id')->merge($adicionales->pluck('user_id'))->filter()->unique()->all();
+        $activos = $this->coordinadores($idsUsuarios, $bloquear, $paraCaptura);
         $asignaciones = $adicionales->groupBy('region_id');
 
         return $filas->mapWithKeys(fn (Region $region) => [
@@ -34,13 +33,66 @@ class RegionesCoordinacion
         ]);
     }
 
+    public function coordinadores(?array $ids = null, bool $bloquear = false, bool $paraCaptura = true): Collection
+    {
+        $consulta = User::deAmbito(5)->when($ids !== null, fn ($q) => $q->whereKey($ids))->orderBy('id');
+        $permisos = app(Permisos::class);
+
+        return ($bloquear ? $consulta->lockForUpdate() : $consulta)->with('role.reglasSistema', 'reglasSistema')->get()
+            ->filter(fn (User $usuario) => $permisos->permite($usuario, 'flujo.consolidados') && $permisos->permite($usuario, 'flujo.revisar')
+                && (!$paraCaptura || $permisos->permite($usuario, 'flujo.aprobar')))
+            ->keyBy('id');
+    }
+
+    public function matriz(Collection $regiones, Collection $procesos, Collection $habilitados): Collection
+    {
+        $reglas = DB::table('region_proceso_coordinador')->whereIn('region_id', $regiones->pluck('id'))
+            ->whereIn('proceso_id', $procesos->pluck('id'))->get()->keyBy(fn ($fila) => "$fila->region_id/$fila->proceso_id");
+        $nombres = User::whereKey($reglas->pluck('coordinador_id')->merge($regiones->pluck('coordinador_id'))->filter()->unique()->all())
+            ->pluck('name', 'id');
+
+        return $regiones->mapWithKeys(fn (Region $region) => [$region->id => $procesos->mapWithKeys(function (ProcesoInspeccion $proceso) use ($region, $reglas, $nombres, $habilitados) {
+            $explicito = $reglas->get("$region->id/$proceso->id")?->coordinador_id;
+            $id = $explicito ?? $region->coordinador_id;
+
+            return [$proceso->id => (object) [
+                'id' => $id, 'nombre' => $nombres->get($id, 'Sin responsable'),
+                'habilitado' => $habilitados->has($id), 'heredado' => $id !== null && $explicito === null,
+            ]];
+        })]);
+    }
+
+    public function formulario(): array
+    {
+        $regiones = Region::where('activa', true)->orderBy('nombre')->get();
+        $procesos = ProcesoInspeccion::where('activo', true)->orderBy('nombre')->get();
+
+        return ['regiones' => $regiones, 'procesos' => $procesos, 'matriz' => $this->matriz($regiones, $procesos, $this->coordinadores())];
+    }
+
+    public function responsabilidades(User $usuario): Collection
+    {
+        $regiones = Region::where('coordinador_id', $usuario->id)
+            ->orWhereIn('id', DB::table('region_proceso_coordinador')->where('coordinador_id', $usuario->id)->select('region_id'))
+            ->orderBy('nombre')->get();
+        $procesos = ProcesoInspeccion::orderBy('nombre')->get();
+        $matriz = $this->matriz($regiones, $procesos, $this->coordinadores([$usuario->id]));
+
+        return $regiones->flatMap(fn (Region $region) => $procesos
+            ->filter(fn (ProcesoInspeccion $proceso) => (int) $matriz[$region->id][$proceso->id]->id === (int) $usuario->id)
+            ->map(fn (ProcesoInspeccion $proceso) => [
+                'region' => $region->nombre, 'proceso' => $proceso->nombre, 'vigente' => $region->activa && $proceso->activo
+                    && $matriz[$region->id][$proceso->id]->habilitado,
+                'heredado' => $matriz[$region->id][$proceso->id]->heredado,
+            ]));
+    }
+
     public function paraProceso(int $regionId, int $procesoId): User
     {
         $region = Region::whereKey($regionId)->lockForUpdate()->firstOrFail();
         $id = DB::table('region_proceso_coordinador')->where('region_id', $regionId)
             ->where('proceso_id', $procesoId)->lockForUpdate()->value('coordinador_id') ?? $region->coordinador_id;
-        $candidatos = $this->opciones([$regionId], bloquear: true, paraCaptura: true)->get($regionId);
-        $responsable = $candidatos->firstWhere('id', $id);
+        $responsable = $region->activa && $id ? $this->coordinadores([(int) $id], bloquear: true)->get($id) : null;
         if (!$responsable) {
             throw ValidationException::withMessages(['region_id' =>
                 "No hay un coordinador válido para este proceso en {$region->nombre}. Solicita a Administración revisar Catálogos operativos."]);
@@ -49,52 +101,99 @@ class RegionesCoordinacion
         return $responsable;
     }
 
-    public function configurarProceso(int $regionId, int $procesoId, ?int $coordinadorId): void
+    public static function reglasProcesos(bool $admite = true): array
     {
-        DB::transaction(function () use ($regionId, $procesoId, $coordinadorId) {
-            $region = Region::whereKey($regionId)->lockForUpdate()->firstOrFail();
-            $proceso = ProcesoInspeccion::whereKey($procesoId)->lockForUpdate()->firstOrFail();
+        return [
+            'procesos_coordinacion' => [$admite ? 'sometimes' : 'prohibited', 'array', 'list', 'max:200'],
+            'procesos_coordinacion.*' => ['required', 'string', 'distinct', 'regex:/\A[1-9][0-9]{0,17}\/[1-9][0-9]{0,17}\/[0-9]{1,18}\z/'],
+            'confirmar_coordinacion' => [$admite ? 'sometimes' : 'prohibited', 'boolean'],
+        ];
+    }
+
+    public function guardarProcesos(User $actor, User $usuario, array $datos): void
+    {
+        $seleccion = [];
+        foreach ($datos['procesos_coordinacion'] ?? [] as $valor) {
+            [$region, $proceso, $esperado] = array_map('intval', explode('/', $valor));
+            $clave = "$region/$proceso";
+            if (isset($seleccion[$clave])) {
+                throw ValidationException::withMessages(['procesos_coordinacion' => 'Selecciona cada combinación de región y proceso una sola vez.']);
+            }
+            $seleccion[$clave] = [$region, $proceso, $esperado];
+        }
+        ksort($seleccion, SORT_NATURAL);
+        foreach ($seleccion as [$region, $proceso, $esperado]) {
+            $this->configurarProceso($region, $proceso, $usuario->id, $actor, $esperado, (bool) ($datos['confirmar_coordinacion'] ?? false));
+        }
+    }
+
+    public function configurarProceso(int $regionId, int $procesoId, int $coordinadorId, User $actor, int $esperado, bool $confirmado): void
+    {
+        DB::transaction(function () use ($regionId, $procesoId, $coordinadorId, $actor, $esperado, $confirmado) {
+            app(Seguridad::class)->bloquear();
+            $region = Region::whereKey($regionId)->lockForUpdate()->first();
+            $proceso = ProcesoInspeccion::whereKey($procesoId)->lockForUpdate()->first();
             $clave = ['region_id' => $regionId, 'proceso_id' => $procesoId];
             $consulta = DB::table('region_proceso_coordinador')->where($clave);
             $antes = $consulta->lockForUpdate()->first();
-            if ($coordinadorId !== null && (!$region->activa || !$proceso->activo ||
-                !$this->opciones([$regionId], bloquear: true, paraCaptura: true)->get($regionId)->contains('id', $coordinadorId))) {
+            if (!$region?->activa || !$proceso?->activo || !$this->coordinadores([$coordinadorId], bloquear: true)->has($coordinadorId)) {
                 throw ValidationException::withMessages(['coordinador_id' =>
-                    'Selecciona una región y proceso activos y un coordinador habilitado para revisar y aprobar en esa región.']);
+                    'Selecciona una región y proceso activos y un coordinador habilitado para revisar y aprobar.']);
             }
-            if ($antes?->coordinador_id === $coordinadorId) {
+            $actual = (int) ($antes?->coordinador_id ?? $region->coordinador_id);
+            if ($actual === $coordinadorId && $antes) {
                 return;
             }
-            if ($coordinadorId === null) {
-                $consulta->delete();
-            } else {
-                $consulta->updateOrInsert($clave, ['coordinador_id' => $coordinadorId,
-                    'created_at' => $antes?->created_at ?? now(), 'updated_at' => now()]);
+            if ($actual !== $esperado) {
+                throw ValidationException::withMessages(['confirmar_coordinacion' => "Cambió el responsable de {$region->nombre} · {$proceso->nombre}. Recarga el formulario."]);
             }
-            app(\App\Sistema\Auditoria::class)->registrar('flujo', 'coordinacion_proceso', "$regionId/$procesoId",
-                $clave + ['coordinador_id' => $antes?->coordinador_id], $clave + ['coordinador_id' => $coordinadorId]);
+            if ($actual && $actual !== $coordinadorId) {
+                if ($actor->rolOperativo() === 4 && !app(Seguridad::class)->puedeGestionar($actor, User::findOrFail($actual))) {
+                    throw ValidationException::withMessages(['procesos_coordinacion' => 'Administración debe autorizar el cambio del responsable que ya está asignado.']);
+                }
+                if (!$confirmado) {
+                    throw ValidationException::withMessages(['confirmar_coordinacion' => "Confirma el cambio de responsable de {$region->nombre} · {$proceso->nombre}."]);
+                }
+            }
+            $consulta->updateOrInsert($clave, ['coordinador_id' => $coordinadorId,
+                'created_at' => $antes?->created_at ?? now(), 'updated_at' => now()]);
+            app(Auditoria::class)->registrar('flujo', 'coordinacion_proceso', "$regionId/$procesoId",
+                $clave + ['coordinador_id' => $actual ?: null, 'regla_explicita' => $antes !== null],
+                $clave + ['coordinador_id' => $coordinadorId, 'regla_explicita' => true]);
         }, 3);
     }
 
-    public function resolver(Collection $regiones, bool $bloquear = false, ?int $eleccion = null): User
+    public function porInspeccion(Collection $inspecciones, bool $bloquear = false, bool $conservarResponsable = true, ?int $titular = null): Collection
     {
-        $opciones = $this->opciones($regiones->all(), $bloquear);
-        if ($opciones->isEmpty() || $opciones->contains(fn ($candidatos) => $candidatos->isEmpty())) {
-            $nombres = Region::whereKey($opciones->filter(fn ($candidatos) => $candidatos->isEmpty())->keys()->all())->pluck('nombre');
-            throw ValidationException::withMessages(['inspecciones' => 'Configura un coordinador activo para cada región seleccionada. '.$nombres->implode(', ')]);
-        }
-        if ($eleccion !== null && $opciones->every(fn ($candidatos) => $candidatos->contains('id', $eleccion))) {
-            return $opciones->first()->firstWhere('id', $eleccion);
-        }
-        if ($eleccion === null && $opciones->every(fn ($candidatos) => $candidatos->count() === 1)) {
-            $unicos = $opciones->map(fn ($candidatos) => $candidatos->sole())->unique('id');
-            if ($unicos->count() === 1) {
-                return $unicos->sole();
-            }
-            throw ValidationException::withMessages(['inspecciones' => 'Separa los requerimientos de estos coordinadores. '.$unicos->pluck('name')->implode(' · ')]);
-        }
+        $regiones = $inspecciones->pluck('region_id')->unique()->all();
+        $legado = $this->opciones($regiones, $bloquear);
+        $activas = Region::whereKey($regiones)->where('activa', true)->pluck('id')->flip();
+        $consulta = DB::table('region_proceso_coordinador')->whereIn('region_id', $regiones)
+            ->whereIn('proceso_id', $inspecciones->pluck('proceso_id')->filter()->unique())->orderBy('region_id')->orderBy('proceso_id');
+        $reglas = ($bloquear ? $consulta->lockForUpdate() : $consulta)->get()->keyBy(fn ($fila) => "$fila->region_id/$fila->proceso_id");
+        $registrados = $conservarResponsable ? $inspecciones->pluck('coordinador_id')->push($titular)->filter() : collect();
+        $candidatos = $this->coordinadores($reglas->pluck('coordinador_id')->merge($registrados)->unique()->all(), $bloquear, paraCaptura: false);
 
-        throw ValidationException::withMessages(['coordinador_id' => 'Selecciona un coordinador activo en todas las regiones del consolidado.']);
+        return $inspecciones->mapWithKeys(function (Inspeccion $fila) use ($reglas, $legado, $activas, $candidatos, $conservarResponsable, $titular) {
+            $regla = $reglas->get("$fila->region_id/$fila->proceso_id");
+            if (!$regla) {
+                return [$fila->id => $legado->get($fila->region_id, collect())];
+            }
+            $ids = $conservarResponsable ? [$fila->coordinador_id, $titular, $regla->coordinador_id] : [$regla->coordinador_id];
+
+            return [$fila->id => $activas->has($fila->region_id)
+                ? collect($ids)->filter()->unique()->map(fn ($id) => $candidatos->get($id))->filter()->values()
+                : collect()];
+        });
+    }
+
+    public function paraConsolidado(Collection $inspecciones, Collection $regiones, bool $bloquear = false, bool $conservarResponsable = true, ?int $titular = null): Collection
+    {
+        $otras = $regiones->diff($inspecciones->pluck('region_id'))->unique()->all();
+        $opciones = $this->porInspeccion($inspecciones, $bloquear, $conservarResponsable, $titular)->values()
+            ->concat($this->opciones($otras, $bloquear)->values());
+
+        return $opciones->first()?->filter(fn (User $usuario) => $opciones->every(fn ($grupo) => $grupo->contains('id', $usuario->id))) ?? collect();
     }
 
     public function guardarAdicionales(User $usuario, array $ids): void
@@ -123,6 +222,9 @@ class RegionesCoordinacion
     public function guardarUsuario(User $actor, User $usuario, array $datos, ?int $ambitoAnterior = null): void
     {
         $ambito = $usuario->rolOperativo();
+        if ($ambito === 5) {
+            $this->guardarProcesos($actor, $usuario, $datos);
+        }
         if ($ambitoAnterior === 5 && $ambito !== 5) {
             foreach ($usuario->regionesCoordinadas()->orderBy('id')->lockForUpdate()->get() as $region) {
                 $this->cambiarResponsable($region, null, $actor);

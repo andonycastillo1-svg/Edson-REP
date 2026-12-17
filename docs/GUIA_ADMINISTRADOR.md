@@ -6,6 +6,12 @@ Desde el panel principal o el menú de tu cuenta, abre **Configuración del sist
 
 Cuando guardes un cambio, espera el mensaje de confirmación. Si aparece una validación, corrige el dato indicado y vuelve a guardar. Por seguridad, vuelve a escribir las contraseñas o adjuntar los archivos que deban enviarse de nuevo.
 
+## Responsables por región y proceso
+
+En **Usuarios**, elige un rol de coordinación y marca las combinaciones de región y proceso que quieras asignar. Cada combinación muestra el responsable actual. Si eliges una que ya pertenece a otra cuenta, confirma el traspaso antes de guardar. Desde **Catálogos operativos → Coordinación por región y proceso** puedes consultar y cambiar las mismas asignaciones.
+
+Las regiones con una configuración anterior siguen teniendo un responsable para los procesos sin regla específica. Una regla por proceso se aplica a las nuevas inspecciones. Las inspecciones y los consolidados históricos siguen asociados a quien los recibió. En **Usuarios → Regiones** se pueden consultar los cambios por proceso y el historial regional anterior.
+
 ## 1. Roles y permisos
 
 Un rol reúne los permisos generales de varias cuentas. El **Superadministrador** puede crear, duplicar y editar roles.

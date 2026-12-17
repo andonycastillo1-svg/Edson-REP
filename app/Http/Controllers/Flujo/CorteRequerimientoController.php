@@ -146,8 +146,8 @@ class CorteRequerimientoController extends Controller
         }
         $visibles = $consultas['periodo']->pluck('id')->merge($consultas['anteriores']->pluck('id'));
         $fueraDePagina = $ids->diff($visibles)->count();
-        $regiones = $consultas['periodo']->pluck('region_id')->merge($consultas['anteriores']->pluck('region_id'));
-        $coordinadores = $this->regiones->opciones($regiones->all());
+        $filas = $consultas['periodo']->getCollection()->concat($consultas['anteriores']->getCollection());
+        $coordinadores = $this->regiones->porInspeccion($filas);
 
         return view('flujo.cortes.seleccion', compact('corte', 'consultas', 'pendientes', 'ids', 'coordinadores', 'fueraDePagina'));
     }

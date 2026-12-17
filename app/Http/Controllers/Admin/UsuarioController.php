@@ -66,6 +66,9 @@ class UsuarioController extends Controller
     {
         $roles = $this->rolesPermitidosParaGestion();
         $coordinadores = $this->coordinadores();
+        $formularioCoordinacion = app(Permisos::class)->permite(auth()->user(), 'usuarios.relaciones')
+            && $roles->contains(fn (Role $rol) => $rol->ambito() === 5)
+            ? app(RegionesCoordinacion::class)->formulario() : null;
         $bodegas = Bodega::activos()->orderBy('nombre')->get();
         $regionesOperativas = Region::with('coordinador')->where('activa', true)->orderBy('nombre')->get();
 
@@ -80,7 +83,7 @@ class UsuarioController extends Controller
         return view('admin.usuarios.create', compact(
             'roles',
             'bodegas',
-            'almacenistas', 'coordinadores', 'regionesOperativas',
+            'almacenistas', 'coordinadores', 'regionesOperativas', 'formularioCoordinacion',
             'rolAlmacenistaId',
             'rolSupervisorId'
         ));
@@ -181,6 +184,9 @@ class UsuarioController extends Controller
 
         $roles = $this->rolesPermitidosParaGestion();
         $coordinadores = $this->coordinadores();
+        $formularioCoordinacion = app(Permisos::class)->permite(auth()->user(), 'usuarios.relaciones')
+            && $roles->contains(fn (Role $rol) => $rol->ambito() === 5)
+            ? app(RegionesCoordinacion::class)->formulario() : null;
         $bodegas = Bodega::activos()->orderBy('nombre')->get();
         $regionesOperativas = Region::with('coordinador')->where('activa', true)->orderBy('nombre')->get();
 
@@ -212,7 +218,7 @@ class UsuarioController extends Controller
             'usuario',
             'roles',
             'bodegas',
-            'almacenistas', 'coordinadores', 'regionesOperativas',
+            'almacenistas', 'coordinadores', 'regionesOperativas', 'formularioCoordinacion',
             'rolAlmacenistaId',
             'rolSupervisorId'
         ));
@@ -396,7 +402,7 @@ class UsuarioController extends Controller
             'regiones' => [$admiteRegiones ? 'nullable' : 'prohibited', 'array'],
             'regiones.*' => ['required', 'integer', 'distinct', 'exists:regiones,id'],
             'reasignar_regiones' => [$ambito === 5 && $admiteRegiones ? 'nullable' : 'prohibited', 'boolean'],
-        ];
+        ] + RegionesCoordinacion::reglasProcesos($ambito === 5 && $admiteRegiones);
     }
 
     private function reglasCoordinador(?int $ambito, ?int $anterior = null): array

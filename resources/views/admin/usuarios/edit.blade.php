@@ -24,7 +24,7 @@
             <h1 class="ui-page-title text-gray-800">Editar usuario</h1>
             @if($usuario->rolOperativo() === 5)
                 @rutaDisponible($routePrefix.'.usuarios.regiones')
-                    <a class="ui-btn-secondary mt-2" href="{{ route($routePrefix.'.usuarios.regiones', $usuario) }}">Historial regional</a>
+                    <a class="ui-btn-secondary mt-2" href="{{ route($routePrefix.'.usuarios.regiones', $usuario) }}">Historial de coordinación</a>
                 @endrutaDisponible
             @endif
             @if(app(\App\Sistema\Permisos::class)->esSuperadministrador(auth()->user()))

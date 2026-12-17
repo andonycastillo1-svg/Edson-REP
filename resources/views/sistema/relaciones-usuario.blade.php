@@ -2,12 +2,17 @@
     <dl class="mb-4 grid gap-3 text-sm sm:grid-cols-2">
         <div><dt class="font-semibold">Bodega</dt><dd>{{ $usuario->bodega?->nombre ?? 'Sin bodega asignada' }}</dd></div>
         <div><dt class="font-semibold">Coordinador del supervisor</dt><dd>{{ $usuario->coordinador?->name ?? 'Sin coordinador asignado' }}</dd></div>
-        <div><dt class="font-semibold">Regiones con responsabilidad principal</dt><dd>{{ $usuario->regionesCoordinadas->pluck('nombre')->join(', ') ?: 'Sin regiones principales' }}</dd></div>
         <div><dt class="font-semibold">Supervisores relacionados</dt><dd>{{ $usuario->supervisoresAsignados->pluck('name')->join(', ') ?: 'Sin supervisores asignados' }}</dd></div>
         <div><dt class="font-semibold">Almacenista</dt><dd>{{ $usuario->almacenistasAsignados->pluck('name')->join(', ') ?: 'Sin almacenista asignado' }}</dd></div>
     </dl>
     @if($referenciasInactivas->isNotEmpty())
         <p class="mb-2 text-sm">Referencias históricas inactivas: {{ $referenciasInactivas->unique()->join(', ') }}.</p>
+    @endif
+    @if($rol?->ambito() === 5)
+        <div class="mb-4">
+            <h3 class="font-semibold">Responsabilidades actuales</h3>
+            @include('sistema.lista-responsabilidades')
+        </div>
     @endif
     <form method="POST" action="{{ route('sistema.usuario.relaciones', $usuario) }}" class="space-y-4" data-confirmar="¿Guardar las relaciones operativas?">
         @csrf @method('PUT')
@@ -54,19 +59,8 @@
                 Responsabilidad de requerimientos en {{ $bodegaPrincipal->nombre }}
             </label>
         @endif
-        @if($usuario->rolOperativo() === 5)
-            <fieldset>
-                <legend class="font-semibold">Responsabilidad adicional de coordinación</legend>
-                <p class="mb-2 text-sm">Configura el responsable por proceso en Catálogos operativos. En los demás procesos se usa el principal.</p>
-                <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    @foreach($regiones as $region)
-                        <label class="flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm">
-                            <input type="checkbox" name="coordinacion[]" value="{{ $region->id }}" @checked(in_array($region->id, old('coordinacion', $regionesAdicionales)))>
-                            {{ $region->nombre }}
-                        </label>
-                    @endforeach
-                </div>
-            </fieldset>
+        @if($formularioCoordinacion)
+            @include('sistema.procesos-coordinacion')
         @endif
         <x-sistema.confirmacion />
         <button type="submit" class="ui-btn-primary">Guardar relaciones</button>

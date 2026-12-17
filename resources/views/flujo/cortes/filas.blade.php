@@ -1,6 +1,6 @@
 <ul class="grid gap-2 lg:grid-cols-2">
     @forelse($paginador as $fila)
-        @php($candidatos = $coordinadores->get($fila->region_id, collect()))
+        @php($candidatos = $coordinadores->get($fila->id, collect()))
         <li>
             <input type="hidden" name="visibles[]" value="{{ $fila->id }}">
             <label class="flujo-eleccion cursor-pointer">

@@ -29,29 +29,39 @@
         </div>
     </x-sistema.panel>
     <x-sistema.panel titulo="Coordinación por región y proceso">
-        <p class="text-sm">Cada cambio se aplica a las próximas inspecciones. Sin una regla específica se usa el principal. Administra las asociaciones desde Usuarios.</p>
+        <p class="text-sm">Define quién recibe las nuevas inspecciones de cada región y proceso. El cambio se refleja también en Usuarios.</p>
         @foreach($regiones as $region)
-            @php($candidatos = $opciones[$region->id])
             <details class="mt-3 rounded-xl border border-slate-200 p-3">
-                <summary class="cursor-pointer font-semibold">{{ $region->nombre }} · Principal: {{ $candidatos->firstWhere('id', $region->coordinador_id)?->name ?? 'Sin responsable habilitado' }}</summary>
+                <summary class="cursor-pointer font-semibold">{{ $region->nombre }}@unless($region->activa) · Inactiva @endunless</summary>
                 @foreach($procesos as $proceso)
-                    @php($elegido = $responsables->get($region->id)?->get($proceso->id))
-                    <form method="POST" action="{{ route('flujo.catalogos.coordinacion') }}" class="mt-3 flex flex-wrap items-end gap-2">
+                    @php($actual = $responsables[$region->id][$proceso->id])
+                    <form method="POST" action="{{ route('flujo.catalogos.coordinacion') }}" class="mt-3 border-t border-slate-100 pt-3">
                         @csrf
                         <input type="hidden" name="region_id" value="{{ $region->id }}">
                         <input type="hidden" name="proceso_id" value="{{ $proceso->id }}">
-                        <label class="ui-label grow">{{ $proceso->nombre }}
-                            <select class="ui-input mt-1" name="coordinador_id" required>
-                                @if($elegido && !$candidatos->contains('id', $elegido))
-                                    <option disabled selected value="">Responsable sin acceso · Revisa la regla</option>
-                                @endif
-                                <option value="principal" @selected(!$elegido)>Usar principal de la región</option>
-                                @foreach($candidatos as $persona)
-                                    <option value="{{ $persona->id }}" @selected($elegido == $persona->id)>{{ $persona->name }}</option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <button class="ui-btn-secondary">Guardar responsable</button>
+                        <input type="hidden" name="responsable_actual" value="{{ $actual->id ?? 0 }}">
+                        <p class="text-sm"><strong>{{ $proceso->nombre }}</strong> · {{ $actual->nombre }}
+                            @if($actual->id && !$actual->habilitado) · Sin acceso vigente @endif
+                            @if($actual->heredado) · Configuración regional existente @endif
+                        </p>
+                        @if($region->activa && $proceso->activo && $opciones->isNotEmpty())
+                            <div class="mt-2 flex flex-wrap items-end gap-2">
+                                <label class="ui-label grow">Responsable de {{ $proceso->nombre }}
+                                    <select class="ui-input mt-1" name="coordinador_id" required>
+                                        <option value="" disabled @selected(!$actual->habilitado)>Selecciona un coordinador</option>
+                                        @foreach($opciones as $persona)
+                                            <option value="{{ $persona->id }}" @selected($actual->id == $persona->id)>{{ $persona->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </label>
+                                <button class="ui-btn-secondary">Guardar responsable</button>
+                            </div>
+                            @if($actual->id)
+                                <label class="ui-check mt-2"><input type="checkbox" name="confirmar_coordinacion" value="1">
+                                    Confirmo el traspaso de {{ $region->nombre }} · {{ $proceso->nombre }} si el responsable cambia.
+                                </label>
+                            @endif
+                        @endif
                     </form>
                 @endforeach
             </details>

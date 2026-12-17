@@ -25,6 +25,18 @@ class CatalogosController extends Controller
     public function index(Request $request)
     {
         $this->acceso->autorizar($request->user(), 'configurar');
+        if ($request->boolean('xlsx') && $this->acceso->puede($request->user(), 'configurar_regiones')) {
+            $regiones = Region::orderBy('nombre')->get();
+            $procesos = ProcesoInspeccion::orderBy('nombre')->get();
+            $coordinacion = app(RegionesCoordinacion::class);
+            $matriz = $coordinacion->matriz($regiones, $procesos, $coordinacion->coordinadores());
+            $filas = $regiones->flatMap(fn ($region) => $procesos->map(fn ($proceso) => [
+                $region->nombre, $region->activa ? 'Activa' : 'Inactiva', $proceso->nombre,
+                $proceso->activo ? 'Activo' : 'Inactivo', $matriz[$region->id][$proceso->id]->nombre,
+            ]));
+
+            return app(ExportarExcel::class)->descargar('regiones', ['Región', 'Estado', 'Proceso', 'Estado del proceso', 'Responsable'], $filas);
+        }
         if ($request->boolean('xlsx')) {
             $filas = Region::with('coordinador')->orderBy('nombre')->orderBy('id')->lazy(250)->map(fn ($region) => [
                 $region->nombre, $region->activa ? 'Activa' : 'Inactiva', $region->coordinador?->name,
@@ -50,9 +62,9 @@ class CatalogosController extends Controller
 
         $opciones = $responsables = collect();
         if ($this->acceso->puede($request->user(), 'configurar_regiones')) {
-            $opciones = app(RegionesCoordinacion::class)->opciones($regiones->modelKeys(), paraCaptura: true);
-            $responsables = DB::table('region_proceso_coordinador')->whereIn('region_id', $regiones->modelKeys())
-                ->get()->groupBy('region_id')->map(fn ($filas) => $filas->pluck('coordinador_id', 'proceso_id'));
+            $coordinacion = app(RegionesCoordinacion::class);
+            $opciones = $coordinacion->coordinadores()->sortBy('name');
+            $responsables = $coordinacion->matriz($regiones, $procesos, $opciones);
         }
 
         return view('flujo.catalogos', compact('opciones', 'responsables', 'regiones', 'secciones', 'articulos', 'productos', 'motivos', 'procesos', 'filtros'));
@@ -89,15 +101,15 @@ class CatalogosController extends Controller
     {
         $this->acceso->autorizar($request->user(), 'configurar');
         $this->acceso->autorizar($request->user(), 'configurar_regiones');
-        if ($request->input('coordinador_id') === 'principal') {
-            $request->merge(['coordinador_id' => null]);
-        }
         $datos = $request->validate([
             'region_id' => ['required', 'integer', 'exists:regiones,id'],
             'proceso_id' => ['required', 'integer', 'exists:procesos_inspeccion,id'],
-            'coordinador_id' => ['present', 'nullable', 'integer'],
+            'coordinador_id' => ['required', 'integer', 'exists:users,id'],
+            'responsable_actual' => ['required', 'integer', 'min:0'],
+            'confirmar_coordinacion' => ['sometimes', 'boolean'],
         ]);
-        $coordinacion->configurarProceso($datos['region_id'], $datos['proceso_id'], $datos['coordinador_id']);
+        $coordinacion->configurarProceso($datos['region_id'], $datos['proceso_id'], $datos['coordinador_id'],
+            $request->user(), $datos['responsable_actual'], $request->boolean('confirmar_coordinacion'));
 
         return back()->with('success', 'Coordinación actualizada para nuevas inspecciones.');
     }
