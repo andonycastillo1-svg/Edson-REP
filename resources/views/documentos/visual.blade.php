@@ -2,8 +2,18 @@
     $visual = $formato['visual'];
     $papel = $formato['papel'] ?? 'letter';
     [$nombrePapel, $anchoPapel, $altoPapel] = \App\Services\DisenoDocumento::PAPELES[$papel];
-    $camposDocumento = app(\App\Services\DisenoDocumento::class)->campos($tipoDocumento ?? 'asignacion');
-    $valoresDocumento = ['empresa' => $formato['empresa'], 'referencia' => $referencia] + $datos;
+    $tipoDocumento ??= 'asignacion';
+    $camposDocumento = app(\App\Services\DatosDocumento::class)->etiquetas($tipoDocumento);
+    $valoresDocumento = ['empresa' => $formato['empresa'], 'referencia' => $referencia, 'fecha_registro' => $fechaTipada ?? null]
+        + ($valoresTipados ?? []) + $datos + $formato['identidad'];
+    $fechaDocumento ??= null;
+    $bloquesVisibles = array_filter($visual['bloques'], function ($bloque) use ($valoresDocumento, $fechaDocumento) {
+        if (empty($bloque['ocultar_vacio'])) {
+            return true;
+        }
+
+        return filled($bloque['tipo'] === 'fecha' ? $fechaDocumento : ($valoresDocumento[$bloque['campo']] ?? null));
+    });
 @endphp
 <!doctype html>
 <html lang="es">
@@ -37,7 +47,7 @@
         </div>
     @endunless
     <main class="ep-carta">
-        @foreach($visual['bloques'] as $bloque)
+        @foreach($bloquesVisibles as $bloque)
             @php
                 $resto = 100 - $bloque['ancho'];
                 $izquierda = match ($bloque['alineacion']) {
@@ -48,7 +58,7 @@
                  style="margin-left: {{ $izquierda }}%; margin-right: {{ $resto - $izquierda }}%; padding-bottom: {{ $bloque['separacion'] }}pt">
                 <div class="ep-bloque ep-{{ $bloque['tipo'] }}"
                      style="font-family: '{{ $bloque['fuente'] }}'; font-size: {{ $bloque['tamano'] }}pt; text-align: {{ $bloque['alineacion'] }}; padding: {{ $bloque['relleno'] }}pt; border: {{ $bloque['borde'] }}pt solid #426487">
-                    @include('documentos.bloque', ['tipoBloque' => $bloque['tipo'], 'texto' => $bloque['texto'], 'campo' => $bloque['campo'] ?? null, 'imagen' => $bloque['imagen'] ?? null])
+                    @include('documentos.bloque', ['tipoBloque' => $bloque['tipo'], 'texto' => $bloque['texto'], 'campo' => $bloque['campo'] ?? null, 'imagen' => $bloque['imagen'] ?? null, 'ajustesBloque' => $bloque])
                 </div>
             </div>
         @endforeach

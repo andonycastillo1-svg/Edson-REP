@@ -1,4 +1,5 @@
 import '../css/editor-documento.css';
+import { propiedadesDocumento } from './propiedades-documento';
 
 export function iniciarEditor(editor) {
     const buscar = selector => editor.querySelector(selector);
@@ -6,8 +7,7 @@ export function iniciarEditor(editor) {
     const accion = nombre => buscar('[data-accion="' + nombre + '"]');
     const { catalogo, borrador, ...estado } = JSON.parse(editor.dataset.config);
     const [anchoPapel, altoPapel] = JSON.parse(editor.dataset.papel).map(pulgadas => pulgadas * 96);
-    const valoresCampos = JSON.parse(editor.dataset.campos);
-    const campos = Object.fromEntries([...editor.querySelectorAll('[data-prop=campo] option')].map(opcion => [opcion.value, opcion.label]));
+    const configDatos = JSON.parse(editor.dataset.campos);
     const lienzo = buscar('[data-lienzo]');
     const paginas = buscar('[data-paginas]');
     paginas.style.width = anchoPapel + 'px';
@@ -23,6 +23,12 @@ export function iniciarEditor(editor) {
     let destino = null;
     let cambios = false;
     let pendiente = false;
+
+    const controlesDatos = propiedadesDocumento(buscar, configDatos, () => diseno.bloques[indice], actualizar, () => {
+        cambios = true;
+        avisar('Cambios sin guardar');
+        dibujar();
+    });
 
     function avisar(mensaje, error = false) {
         const aviso = buscar('[data-estado]');
@@ -65,10 +71,8 @@ export function iniciarEditor(editor) {
         });
         const modelo = buscar('[data-modelo="' + bloque.tipo + '"]');
         elemento.append(modelo.content.cloneNode(true));
-        if (bloque.tipo === 'campo') {
-            elemento.querySelector('[data-etiqueta-campo]').textContent = campos[bloque.campo];
-            elemento.querySelector('[data-valor-campo]').textContent = valoresCampos[bloque.campo] ?? '—';
-        } else if (bloque.tipo === 'imagen') {
+        controlesDatos.pintar(elemento, bloque);
+        if (bloque.tipo === 'imagen') {
             if (bloque.imagen) {
                 const img = document.createElement('img');
                 img.className = 'ep-ilustracion';
@@ -129,7 +133,7 @@ export function iniciarEditor(editor) {
         buscar('[data-tipografia]').hidden = ['logo', 'imagen'].includes(bloque.tipo);
         buscar('[data-editar-imagen]').hidden = bloque.tipo !== 'imagen';
         buscar('[data-editar-tabla]').hidden = bloque.tipo !== 'tabla';
-        buscar('[data-editar-campo]').hidden = bloque.tipo !== 'campo';
+        controlesDatos.mostrar(bloque);
         buscar('[data-editar-texto]').hidden = !['encabezado', 'condiciones', 'texto'].includes(bloque.tipo);
         const texto = buscar('[data-prop=texto]');
         texto.placeholder = buscar('[data-modelo="' + bloque.tipo + '"]').content.querySelector('[data-texto]')?.textContent || 'Escribe una nota';
@@ -140,8 +144,10 @@ export function iniciarEditor(editor) {
         buscar('[data-prop=salto]').disabled = indice === 0;
         todos('[data-prop]').forEach(control => {
             const propiedad = control.dataset.prop === 'textoTabla' ? 'texto' : control.dataset.prop;
-            if (control.type === 'checkbox') control.checked = indice > 0 && bloque.salto;
-            else if (control !== document.activeElement || control.type !== 'textarea') control.value = bloque[propiedad] ?? '';
+            if (control.type === 'checkbox') control.checked = Boolean(bloque[propiedad]) && (propiedad !== 'salto' || indice > 0);
+            else if (control !== document.activeElement || !['INPUT', 'TEXTAREA'].includes(control.tagName)) {
+                control.value = bloque[propiedad] ?? (propiedad === 'formato' ? 'original' : '');
+            }
             if (control.type === 'range') buscar('[data-valor="' + propiedad + '"]').textContent = control.value + (propiedad === 'ancho' ? '%' : ' pt');
         });
         margen.value = diseno.margen;
@@ -200,6 +206,7 @@ export function iniciarEditor(editor) {
             const propiedad = campo.dataset.prop === 'textoTabla' ? 'texto' : campo.dataset.prop;
             diseno.bloques[indice][propiedad] = campo.type === 'range' ? Number(campo.value)
                 : campo.type === 'checkbox' ? campo.checked : campo.value || null;
+            if (propiedad === 'campo') diseno.bloques[indice].formato = controlesDatos.sugerirFormato(campo.value);
         } else return;
         actualizar();
     });
@@ -302,7 +309,12 @@ export function iniciarEditor(editor) {
         const cuerpo = { base: estado.base, diseno };
         if (tipo === 'publicar') cuerpo.current_password = publicar.querySelector('input').value;
         if (editor.dataset.revision) cuerpo.revision = editor.dataset.revision;
-        if (tipo === 'muestra' && buscar('[data-cantidad]')) cuerpo.cantidad = Number(buscar('[data-cantidad]').value);
+        if (estado.origen !== null) cuerpo.origen = estado.origen;
+        if (tipo === 'muestra') {
+            const escenario = buscar('[data-cantidad]').value;
+            cuerpo.vacios = escenario === 'vacios';
+            cuerpo.cantidad = cuerpo.vacios ? 2 : Number(escenario);
+        }
         editor.inert = true;
         publicar.querySelector('[type=submit]').disabled = true;
         buscar('[data-error]').textContent = '';
@@ -317,6 +329,13 @@ export function iniciarEditor(editor) {
             });
             if (!respuesta.ok) {
                 const error = await respuesta.json().catch(() => ({}));
+                const camposError = Object.keys(error.errors ?? {});
+                const posicion = camposError.find(campo => /^diseno\.bloques\.\d+/.test(campo))?.split('.')[2];
+                if (posicion !== undefined && diseno.bloques[Number(posicion)]) {
+                    indice = Number(posicion);
+                    actualizar(false, true);
+                    buscar('.ev-pieza[aria-pressed="true"]')?.classList.add('ev-error-bloque');
+                }
                 throw new Error(Object.values(error.errors ?? {}).flat()[0] || error.message || 'No se completó la solicitud. Revisa tu sesión.');
             }
             if (tipo === 'muestra') {
@@ -328,8 +347,14 @@ export function iniciarEditor(editor) {
                 return;
             }
             const resultado = await respuesta.json();
+            if (tipo === 'validar') {
+                avisar(resultado.mensaje);
+                publicar.showModal();
+                return;
+            }
             if (tipo === 'publicar') {
                 publicar.close();
+                estado.origen = null;
                 estado.base = resultado.version;
                 estado.inicial = copiar(diseno);
             }
@@ -376,7 +401,7 @@ export function iniciarEditor(editor) {
                 indice = 0;
                 return actualizar();
             case 'muestra': case 'borrador': return enviar(tipo);
-            case 'confirmar': return publicar.showModal();
+            case 'confirmar': return enviar('validar');
             case 'cerrar': return e.target.closest('dialog').close();
         }
     });

@@ -131,6 +131,34 @@ class DocumentosPersonalizadosTest extends TestCase
         $this->assertDatabaseHas('sistema_auditoria', ['accion' => 'eliminar_documento_personalizado', 'registro' => $copia]);
     }
 
+    public function test_tabla_personalizada_usa_el_colaborador_autorizado_y_conserva_su_fecha_de_emision(): void
+    {
+        $tipo = $this->crear();
+        $usuario = auth()->user();
+        $editor = route('sistema.documentos.editor', $tipo);
+        $disenos = app(DisenoDocumento::class);
+        $catalogo = $disenos->catalogo($tipo);
+        $datos = $this->diseno($tipo);
+        $datos['diseno']['bloques'][] = ['columnas' => [
+            ['campo' => 'colaborador', 'etiqueta' => 'Titular de la constancia', 'formato' => 'original'],
+            ['campo' => 'fecha_registro', 'etiqueta' => 'Fecha ISO', 'formato' => 'iso'],
+        ]] + $catalogo['tabla_datos']['bloque'];
+        $version = $this->postJson($editor.'/publicar', $datos)->assertOk()->json('version');
+        $this->get(route('sistema.documentos.version', [$tipo, $version]))->assertOk()
+            ->assertSee('Titular de la constancia')->assertSee('Ana Campo Demo')->assertSee(now()->format('Y-m-d'));
+        $this->postJson($this->accion($tipo, 'generar'), [])->assertUnprocessable()->assertJsonValidationErrors('colaborador');
+        $colaborador = Colaborador::create(['codigo' => 'C-03', 'nombre' => 'Persona inicial', 'puesto' => 'Técnico', 'estado' => 'Activo']);
+        $url = $this->post($this->accion($tipo, 'generar'), ['colaborador' => $colaborador->codigo])->assertRedirect()
+            ->headers->get('Location');
+        $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $emision = json_decode(DB::table('documento_versiones_emitidas')->value('identidad'), true);
+        $this->assertSame('Persona inicial', $emision['variables']['colaborador']);
+        DB::table('sistema_permisos_usuario')->insert(['user_id' => $usuario->id, 'permiso' => 'colaboradores.consultar', 'permitido' => false]);
+        $this->get($url)->assertForbidden();
+        $this->post($this->accion($tipo, 'generar'), ['colaborador' => $colaborador->codigo])->assertForbidden();
+        $this->assertDatabaseCount('movimientos', 0);
+    }
+
     public function test_personalizado_deniega_campos_imagenes_y_colaboradores_no_autorizados(): void
     {
         $tipo = $this->crear();

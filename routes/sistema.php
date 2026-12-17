@@ -39,7 +39,7 @@ Route::name('sistema.')->middleware(['auth', 'auto.logout'])->group(function () 
             Route::get('/', 'index')->name('documentos');
             Route::middleware('sistema.permiso:seguridad')->prefix('{tipo}/editor')->group(function () {
                 Route::get('/', 'editor')->name('documentos.editor');
-                Route::post('{accion}', 'guardarDiseno')->whereIn('accion', ['muestra', 'borrador', 'publicar'])
+                Route::post('{accion}', 'guardarDiseno')->whereIn('accion', ['muestra', 'validar', 'borrador', 'publicar'])
                     ->middleware('throttle:20,1')->name('documentos.editor.accion');
             });
             Route::controller(DocumentoPersonalizadoController::class)->middleware('sistema.permiso:seguridad')
@@ -52,6 +52,8 @@ Route::name('sistema.')->middleware(['auth', 'auto.logout'])->group(function () 
                         ->middleware('throttle:20,1')->name('accion');
                 });
             Route::get('{tipo}/versiones/{version}', 'consultarVersion')->whereNumber('version')->middleware('throttle:20,1')->name('documentos.version');
+            Route::post('{tipo}/versiones/{version}/copiar', 'copiarBorrador')->whereNumber('version')
+                ->middleware(['sistema.permiso:seguridad', 'throttle:20,1'])->name('documentos.copiar');
             Route::post('{tipo}/versiones/{version}', 'restaurar')->whereNumber('version')->middleware('throttle:20,1')->name('documentos.restaurar');
             Route::post('{tipo}/vista-previa', 'vistaPrevia')->middleware('throttle:20,1')->name('documentos.vista_previa');
             Route::post('{tipo}', 'publicar')->middleware('throttle:20,1')->name('documentos.publicar');

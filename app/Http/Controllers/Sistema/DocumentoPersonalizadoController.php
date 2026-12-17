@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Sistema;
 
 use App\Http\Controllers\Controller;
 use App\Services\DisenoDocumento;
+use App\Services\DatosDocumento;
 use App\Services\DocumentosPersonalizados;
 use App\Services\FormatosDocumento;
 use App\Services\PdfDocumento;
@@ -172,19 +173,18 @@ class DocumentoPersonalizadoController extends Controller
         abort_unless($configuracion !== null, 404);
         $formato = $this->formatos->fusionar($tipo, $configuracion, $captura['identidad']);
         $variables = $captura['variables'];
+        $fecha = Carbon::parse($captura['fecha'])->setTimezone($captura['identidad']['zona_horaria']);
 
         return PdfDocumento::descargar(view('documentos.visual', [
             'formato' => $formato, 'tipoDocumento' => $tipo, 'referencia' => 'Documento '.$registro,
-            'datos' => $variables, 'fechaDocumento' => Carbon::parse($captura['fecha'])->setTimezone($captura['identidad']['zona_horaria'])->format('d/m/Y'),
+            'datos' => $variables, 'fechaDocumento' => $fecha->format('d/m/Y'), 'fechaTipada' => $fecha->toIso8601String(),
             'firmantes' => [$variables['responsable'], $variables['colaborador']], 'portatil' => true,
         ]), 'documento-'.$registro);
     }
 
     private function requiereColaborador(array $config): bool
     {
-        return collect($config['visual']['bloques'] ?? [])->contains(
-            fn ($bloque) => in_array($bloque['campo'] ?? null, ['colaborador', 'codigo', 'puesto', 'region'], true)
-        );
+        return DatosDocumento::requiereColaborador($config['visual'] ?? []);
     }
 
     private function clave(Request $request): string

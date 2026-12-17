@@ -239,6 +239,11 @@ class InventarioFlujosTest extends TestCase
             $this->get($editor)->assertOk()->assertSee('Vista previa PDF');
             $diseno = app(\App\Services\DisenoDocumento::class)->inicial($tipo);
             $diseno['bloques'][2]['texto'] = $titulo;
+            $campos = array_keys(app(\App\Services\DatosDocumento::class)->columnas($tipo));
+            $diseno['bloques'][4]['columnas'] = array_map(
+                fn ($campo) => ['campo' => $campo, 'formato' => 'original'] + ($campo === 'Producto' ? ['etiqueta' => 'Artículo registrado'] : []),
+                $campos
+            );
             $datos = ['base' => 0, 'diseno' => $diseno, 'current_password' => 'password'];
             $this->postJson($editor.'/muestra', $datos + ['cantidad' => 100])->assertOk()->assertHeader('Content-Type', 'application/pdf');
             $this->postJson($editor.'/publicar', $datos)->assertOk();
@@ -248,7 +253,7 @@ class InventarioFlujosTest extends TestCase
         $this->get($anterior)->assertOk()->assertDontSee('Despacho visual QA');
         $this->post(route('admin.operaciones.traslados.store'), $traslado)->assertSessionHasNoErrors();
         $ruta = route('admin.operaciones.traslados.hoja', Operacion::latest('id')->first());
-        $this->get($ruta)->assertOk()->assertSee('Despacho visual QA')->assertSee('Regional')->assertSee('Filtro');
+        $this->get($ruta)->assertOk()->assertSee('Despacho visual QA')->assertSee('Artículo registrado')->assertSee('Regional')->assertSee('Filtro');
         $this->get($ruta.'?pdf=1')->assertOk()->assertHeader('Content-Type', 'application/pdf');
 
         $asignacion = $this->custodiaHistorica($this->principal, 1);
@@ -258,7 +263,7 @@ class InventarioFlujosTest extends TestCase
         $pdf = Storage::disk('documentos')->get($archivo->ruta);
         $this->assertStringStartsWith('%PDF', $pdf);
         $this->get(route('devoluciones.vista_previa', $archivo->grupo_devolucion))->assertOk()
-            ->assertSee('Acta visual QA')->assertSee('Persona')->assertSee('Filtro');
+            ->assertSee('Acta visual QA')->assertSee('Artículo registrado')->assertSee('Persona')->assertSee('Filtro');
         $this->get(route('devoluciones.pdf', $archivo->grupo_devolucion))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertSame($pdf, Storage::disk('documentos')->get($archivo->ruta));
     }

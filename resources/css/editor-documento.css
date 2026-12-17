@@ -87,6 +87,9 @@
 }
 .ev-papel:last-child { margin-bottom: 0; }
 .ev-pieza { position: relative; outline: 1px dashed #cad7e5; cursor: grab; }
+.ev-columna-config { display: grid; gap: .3rem; padding: .45rem 0; border-bottom: 1px solid var(--ev-linea); }
+.ev-columna-config button { min-height: 1.9rem; padding: .2rem .45rem; font-size: .74rem; }
+.ev-pieza.ev-error-bloque[aria-pressed=true] { outline-color: #ac2231; }
 .ev-pieza:hover { outline: 2px solid #8db6e1; }
 .ev-pieza[aria-pressed=true] { outline: 2px solid #1769b7; z-index: 1; }
 .ev-pieza [data-tirador] {

@@ -65,7 +65,8 @@ class DocumentosPersonalizados
 
     public function colaborador(User $usuario, string $codigo): Colaborador
     {
-        abort_unless(app(Permisos::class)->ruta($usuario, 'admin.colaboradores.index'), 403);
+        $usuario = $usuario->fresh();
+        abort_unless($usuario && app(Permisos::class)->ruta($usuario, 'admin.colaboradores.index'), 403);
 
         return Colaborador::query()->select(['codigo', 'nombre', 'puesto', 'region_id'])
             ->with('region:id,nombre')->findOrFail($codigo);

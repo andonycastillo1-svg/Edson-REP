@@ -18,6 +18,7 @@
     ]));
 @endphp
 @include(isset($plantilla['visual']) ? 'documentos.visual' : 'documentos.hoja', [
+    'fechaTipada' => $registro->verificado_en->toIso8601String(),
     'tipoDocumento' => 'devolucion', 'fechaDocumento' => $registro->verificado_en->format('d/m/Y'),
     'referencia' => 'Expediente de baja #'.$registro->id,
     'formato' => $plantilla,

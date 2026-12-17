@@ -59,6 +59,13 @@
                                 <td>{{ $version->created_at }}</td>
                                 <td>
                                     <a class="ui-link" href="{{ route('sistema.documentos.version', [$tipo, $version->id, 'pdf' => 1]) }}">PDF de muestra</a>
+                                @if($documento['activo'] ?? true)
+                                    <form method="POST" class="inline-block" action="{{ route('sistema.documentos.copiar', [$tipo, $version->id]) }}"
+                                          data-confirmar="¿Copiar esta versión al editor? Se sustituirá tu borrador personal de este documento.">
+                                        @csrf
+                                        <button type="submit" class="ui-link">Copiar a borrador</button>
+                                    </form>
+                                @endif
                                     @if($version->id !== $vigente->id)
                                         <details class="mt-2">
                                             <summary>Restaurar esta versión</summary>

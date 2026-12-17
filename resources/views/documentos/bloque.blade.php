@@ -27,17 +27,27 @@
         </table>
         @if(!empty($datos['Observaciones']))<p class="ep-texto"><b>Observaciones</b> · {{ $datos['Observaciones'] }}</p>@endif
         @break
+    @case('tabla_datos')
     @case('productos')
+        @php
+            $tablaConfigurable = isset($ajustesBloque['columnas']);
+            [$encabezados, $renglones] = $tablaConfigurable
+                ? app(\App\Services\DatosDocumento::class)->tabla($tipoDocumento, $ajustesBloque['columnas'], [
+                    'formato' => $formato, 'columnas' => $columnas ?? [], 'filas' => $filas ?? [],
+                    'valoresDocumento' => $valoresDocumento, 'filasTipadas' => $filasTipadas ?? [], 'filasMuestra' => $filasMuestra ?? 1,
+                ])
+                : [$columnas ?? [], $filas ?? []];
+        @endphp
         <table class="ep-tabla products-table" aria-label="Productos">
             <thead>
                 <tr>
-                    @foreach($columnas as $columna)
-                        <th scope="col" @if(isset($anchosColumnas[$loop->index])) style="width: {{ $anchosColumnas[$loop->index] }}%" @elseif($loop->index === 1) style="width: {{ count($columnas) === 5 ? 27 : 34 }}%" @endif>{{ $columna }}</th>
+                    @foreach($encabezados as $columna)
+                        <th scope="col" @if(!$tablaConfigurable && isset($anchosColumnas[$loop->index])) style="width: {{ $anchosColumnas[$loop->index] }}%" @elseif(!$tablaConfigurable && $loop->index === 1) style="width: {{ count($columnas) === 5 ? 27 : 34 }}%" @endif>{{ $columna }}</th>
                     @endforeach
                 </tr>
             </thead>
             <tbody>
-                @foreach($filas as $fila)
+                @foreach($renglones as $fila)
                     <tr>
                         @foreach($fila as $valor)<td>{{ $valor ?? '—' }}</td>@endforeach
                     </tr>
@@ -50,6 +60,9 @@
         @if($formato['aceptacion'])<p class="ep-texto"><b>{{ $formato['aceptacion'] }}</b></p>@endif
         @break
     @case('firmas')
+        @if(isset($ajustesBloque['firmas']))
+            @include('documentos.firmas-configuradas', ['configFirmas' => $ajustesBloque['firmas']])
+        @else
         <table class="ep-firmas signature-table" role="presentation">
             <tr>
                 @foreach($firmantes as $indice => $nombreFirma)
@@ -64,12 +77,21 @@
                 @endforeach
             </tr>
         </table>
+        @endif
         @break
     @case('fecha')
-        <p><b>Fecha</b> · {{ $fechaDocumento ?? '—' }}</p>
-        @break
     @case('campo')
-        <p><b data-etiqueta-campo>{{ $camposDocumento[$campo ?? 'empresa'] ?? '' }}</b> · <span data-valor-campo>{{ $valoresDocumento[$campo ?? 'empresa'] ?? '—' }}</span></p>
+        @php
+            $esFecha = $tipoBloque === 'fecha';
+            $etiquetaCampo = $ajustesBloque['etiqueta'] ?? ($esFecha ? 'Fecha' : ($camposDocumento[$campo ?? 'empresa'] ?? ''));
+            $datoCampo = $esFecha ? $fechaDocumento : ($valoresDocumento[$campo ?? 'empresa'] ?? null);
+            $estiloCampo = $ajustesBloque['formato'] ?? 'original';
+            if ($esFecha && $estiloCampo !== 'original') {
+                $datoCampo = $valoresDocumento['fecha_registro'] ?? null;
+            }
+            $datoCampo = \App\Services\DatosDocumento::formato($datoCampo, $estiloCampo, $formato['moneda'] ?? null);
+        @endphp
+        <p><b data-etiqueta-campo>{{ $etiquetaCampo }}</b> · <span data-valor-campo>{{ filled($datoCampo) ? $datoCampo : '—' }}</span></p>
         @break
     @case('imagen')
         @if(filled($imagen ?? null))

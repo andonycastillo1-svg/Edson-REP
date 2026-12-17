@@ -11,6 +11,7 @@
     ];
 @endphp
 @include(isset($formato['visual']) ? 'documentos.visual' : 'documentos.hoja', [
+    'fechaTipada' => ($primerMovimiento->ocurrio_en ?? $primerMovimiento->created_at)?->toIso8601String(),
     'tipoDocumento' => 'devolucion', 'fechaDocumento' => ($primerMovimiento->ocurrio_en ?? $primerMovimiento->created_at)?->format('d/m/Y'),
     'referencia' => 'Devolución · '.$grupo,
     'columnas' => ['Código', 'Producto', 'Bodega de origen', 'Condición', 'Cantidad'],
