@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Flujo;
 
 use App\Http\Controllers\Controller;
 use App\Services\ExportacionesOperativas;
+use App\Models\Region;
 use App\Models\Colaborador;
 use App\Models\Consolidado;
 use App\Models\Producto;
@@ -84,19 +85,39 @@ class ConsolidadoController extends Controller
             if ($inspecciones->contains(fn ($fila) => $fila->fecha->toDateString() < $datos['desde'] || $fila->fecha->toDateString() > $datos['hasta'])) {
                 throw ValidationException::withMessages(['inspecciones' => 'Selecciona inspecciones dentro del período indicado.']);
             }
-            $opciones = $this->regiones->opciones($inspecciones->pluck('region_id')->all(), true);
-            $responsables = $inspecciones->filter(fn ($i) => $opciones[$i->region_id]->contains('id', $i->coordinador_id))
+            $opciones = $this->regiones->porInspeccion($inspecciones, bloquear: true);
+            $sinResponsable = $inspecciones->filter(fn ($i) => $opciones[$i->id]->isEmpty())->pluck('region_id')->unique();
+            if ($sinResponsable->isNotEmpty()) {
+                $nombres = Region::whereKey($sinResponsable->all())->pluck('nombre')->implode(', ');
+                throw ValidationException::withMessages(['inspecciones' => 'Configura la coordinación para '.$nombres.'.']);
+            }
+            $responsables = $inspecciones->filter(fn ($i) => $opciones[$i->id]->contains('id', $i->coordinador_id))
                 ->pluck('coordinador_id')->unique();
             if ($responsables->count() > 1 || ($responsables->isNotEmpty() && isset($datos['coordinador_id'])
                 && (int) $datos['coordinador_id'] !== (int) $responsables->first())) {
                 throw ValidationException::withMessages(['inspecciones' => 'Separa las inspecciones por coordinador asignado.']);
             }
-            $coordinador = $this->regiones->resolver($inspecciones->pluck('region_id'), bloquear: true,
-                eleccion: $responsables->first() ?? $datos['coordinador_id'] ?? null);
+            $coordinador = $this->elegirResponsable(
+                $this->regiones->paraConsolidado($inspecciones, collect(), bloquear: true),
+                $responsables->first() ?? $datos['coordinador_id'] ?? null
+            );
             return $this->consolidacion->generar($usuario, $coordinador, $inspecciones, $datos['nombre'], $datos['desde'], $datos['hasta']);
         }, 3);
 
         return redirect()->route('flujo.consolidados.show', $consolidado)->with('success', 'Consolidado enviado a coordinación.');
+    }
+
+    private function elegirResponsable(\Illuminate\Support\Collection $candidatos, ?int $eleccion): User
+    {
+        if ($candidatos->isEmpty()) {
+            throw ValidationException::withMessages(['inspecciones' => 'Configura un coordinador activo común o separa las inspecciones por responsable.']);
+        }
+        $responsable = $eleccion !== null ? $candidatos->firstWhere('id', $eleccion) : ($candidatos->count() === 1 ? $candidatos->sole() : null);
+        if (!$responsable) {
+            throw ValidationException::withMessages(['coordinador_id' => 'Selecciona un coordinador autorizado para todos los registros del consolidado.']);
+        }
+
+        return $responsable;
     }
 
     public function show(Request $request, int $consolidado)
@@ -125,9 +146,8 @@ class ConsolidadoController extends Controller
             && $this->acceso->consolidados($usuario, 'agregar_colaboradores')->whereKey($consolidado->id)->exists();
         $candidatos = collect();
         if ($acciones->contains('reasignar') || ($acciones->contains('enviar') && $consolidado->estado === 'borrador')) {
-            $ids = $consolidado->inspecciones->pluck('region_id')->merge($consolidado->participantes->pluck('region_id'));
-            $opciones = $this->regiones->opciones($ids->all());
-            $candidatos = $opciones->first()?->filter(fn ($usuario) => $opciones->every(fn ($grupo) => $grupo->contains('id', $usuario->id))) ?? collect();
+            $candidatos = $this->regiones->paraConsolidado($consolidado->inspecciones, $consolidado->participantes->pluck('region_id'),
+                conservarResponsable: !$acciones->contains('reasignar'));
         }
         $editar = $acciones->contains('ajustar');
         $productos = $editar ? Producto::activos()->orderBy('nombre')->get(['codigo', 'nombre']) : collect();
@@ -224,11 +244,13 @@ class ConsolidadoController extends Controller
                 }
                 $cambios = ['estado' => ['antes' => $fila->estado, 'nuevo' => $destino ?? $fila->estado]];
                 if (in_array($accion, ['enviar', 'revisar', 'preparar_detalle', 'ajustar', 'aprobar', 'devolver', 'reasignar'], true)) {
-                    $ids = $fila->inspecciones()->pluck('inspecciones.region_id')->merge($fila->participantes()->pluck('region_id'));
+                    $inspecciones = $fila->inspecciones()->get(['inspecciones.id', 'inspecciones.region_id', 'inspecciones.proceso_id', 'inspecciones.coordinador_id']);
+                    $candidatos = $this->regiones->paraConsolidado($inspecciones, $fila->participantes()->pluck('region_id'),
+                        bloquear: true, conservarResponsable: $accion !== 'reasignar', titular: $fila->coordinador_id);
                     $puedeCambiar = $accion === 'reasignar' || ($accion === 'enviar' && $fila->estado === 'borrador');
                     $eleccion = $puedeCambiar ? ($datos['coordinador_id'] ?? null) : (int) $fila->coordinador_id;
                     try {
-                        $elegido = $this->regiones->resolver($ids, bloquear: true, eleccion: $eleccion);
+                        $elegido = $this->elegirResponsable($candidatos, $eleccion);
                     } catch (ValidationException $e) {
                         if (!$puedeCambiar) {
                             throw ValidationException::withMessages(['estado' => 'La responsabilidad regional cambió. Administración debe reasignar el consolidado.']);

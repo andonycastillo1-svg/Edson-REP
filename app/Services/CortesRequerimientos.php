@@ -89,18 +89,25 @@ class CortesRequerimientos
 
     private function agrupar(CorteRequerimiento $corte, Registros $inspecciones, bool $bloquear = false): array
     {
-        $opciones = $this->regiones->opciones($inspecciones->pluck('region_id')->all(), $bloquear);
+        $opciones = $this->regiones->porInspeccion($inspecciones, $bloquear);
         $nombres = $inspecciones->mapWithKeys(fn ($fila) => [$fila->region_id => $fila->region?->nombre]);
         $elecciones = $corte->coordinadores_elegidos ?? [];
-        // Un cambio de regla no desplaza al responsable original si aún tiene acceso.
-        $vigentes = $inspecciones->mapWithKeys(fn ($fila) => [$fila->id =>
-            $opciones[$fila->region_id]->firstWhere('id', $fila->coordinador_id)]);
-        $historicas = $opciones->only($inspecciones->reject(fn ($fila) => $vigentes[$fila->id])->pluck('region_id')->all());
-        $porRegion = $historicas->map(fn ($candidatos, $id) => isset($elecciones[$id])
-            ? $candidatos->firstWhere('id', $elecciones[$id])
-            : ($candidatos->count() === 1 ? $candidatos->sole() : null));
-        $responsables = $inspecciones->mapWithKeys(fn (Inspeccion $fila) => [$fila->id =>
-            $vigentes[$fila->id] ?? $porRegion->get($fila->region_id)]);
+        $historicas = collect();
+        $porRegion = collect();
+        $responsables = $inspecciones->mapWithKeys(function (Inspeccion $fila) use ($opciones, $elecciones, $historicas, $porRegion) {
+            $candidatos = $opciones[$fila->id];
+            $responsable = $candidatos->firstWhere('id', $fila->coordinador_id);
+            if (!$responsable) {
+                $eleccion = $elecciones[$fila->region_id] ?? null;
+                $responsable = $candidatos->count() === 1 ? $candidatos->sole() : $candidatos->firstWhere('id', $eleccion);
+                if ($candidatos->count() > 1) {
+                    $historicas->put($fila->region_id, $candidatos);
+                    $porRegion->put($fila->region_id, $responsable);
+                }
+            }
+
+            return [$fila->id => $responsable];
+        });
         $alertas = [];
         $grupos = [];
         $ocupadas = $inspecciones->where('consolidados_exists', true);
@@ -113,7 +120,7 @@ class CortesRequerimientos
         foreach ($inspecciones as $fila) {
             if (!$responsables->get($fila->id)) {
                 $nombre = $nombres[$fila->region_id];
-                $alertas[] = $opciones[$fila->region_id]->isEmpty()
+                $alertas[] = $opciones[$fila->id]->isEmpty()
                     ? "Configura un coordinador activo para {$nombre} o retira sus inspecciones."
                     : "Selecciona un coordinador para {$nombre}.";
             }

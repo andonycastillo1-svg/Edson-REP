@@ -193,7 +193,10 @@ class SeguridadController extends Controller
 
         $regiones = Region::where('activa', true)->orderBy('nombre')->get();
         $regionesOperativas = $usuario->regionesOperativas()->pluck('regiones.id')->all();
-        $regionesAdicionales = DB::table('region_coordinador_operativo')->where('user_id', $usuario->id)->pluck('region_id')->all();
+        $referenciasCoordinacion = DB::table('region_coordinador_operativo')->where('user_id', $usuario->id)->pluck('region_id')->all();
+        $servicioCoordinacion = app(RegionesCoordinacion::class);
+        $formularioCoordinacion = $usuario->rolOperativo() === 5 ? $servicioCoordinacion->formulario() : null;
+        $responsabilidades = $rol?->ambito() === 5 ? $servicioCoordinacion->responsabilidades($usuario) : collect();
         $bodegasOperativas = DB::table('bodega_usuario_operativa')->where('user_id', $usuario->id)->pluck('bodega_id')->all();
         $bodegasInventario = DB::table('bodega_usuario_operativa')->where('user_id', $usuario->id)
             ->where('opera_inventario', true)->pluck('bodega_id')->all();
@@ -202,12 +205,12 @@ class SeguridadController extends Controller
             ->where('bodega_id', $bodegaPrincipal->id)->where('opera_requerimientos', true)->exists();
         $titulares = User::where('acceso_activo', true)->whereHas('role', fn ($rol) => $rol->where('activo', true))->whereKeyNot($usuario->id)->orderBy('name')->get(['id', 'name']);
         $referenciasInactivas = Bodega::whereKey($bodegasOperativas)->where('activo', false)->pluck('nombre')
-            ->merge(Region::whereKey([...$regionesOperativas, ...$regionesAdicionales])->where('activa', false)->pluck('nombre'));
+            ->merge(Region::whereKey([...$regionesOperativas, ...$referenciasCoordinacion])->where('activa', false)->pluck('nombre'));
         $delegaciones = DelegacionOperativa::with('titular', 'autorizador', 'regiones', 'bodegas')->where('sustituto_id', $usuario->id)
             ->latest('id')->paginate(10)->withQueryString();
 
         return view('sistema.usuario', compact('usuario', 'catalogo', 'reglas', 'rol', 'efectivos', 'heredados', 'super',
-            'roles', 'bodegas', 'bodegaAsignada', 'almacenistas', 'almacenistaId', 'referenciasInactivas', 'regiones', 'regionesOperativas', 'regionesAdicionales', 'bodegasOperativas', 'bodegasInventario', 'bodegaPrincipal', 'operaRequerimientos', 'titulares', 'delegaciones'));
+            'roles', 'bodegas', 'bodegaAsignada', 'almacenistas', 'almacenistaId', 'referenciasInactivas', 'regiones', 'regionesOperativas', 'formularioCoordinacion', 'responsabilidades', 'bodegasOperativas', 'bodegasInventario', 'bodegaPrincipal', 'operaRequerimientos', 'titulares', 'delegaciones'));
     }
 
     public function permisosUsuario(Request $request, User $usuario)
@@ -235,7 +238,7 @@ class SeguridadController extends Controller
             'opera_requerimientos' => ['nullable', 'boolean'],
             'bodegas_inventario' => ['nullable', 'array', 'list'], 'bodegas_inventario.*' => ['required', 'integer', 'distinct', 'exists:bodegas,id'],
             'current_password' => ['required', 'string', 'max:255'],
-        ]);
+        ] + RegionesCoordinacion::reglasProcesos($usuario->rolOperativo() === 5));
         $this->seguridad->cambiar($request->user(), $datos['current_password'], function (User $actor) use ($usuario, $coordinacion, $datos) {
             $usuario = User::whereKey($usuario->id)->lockForUpdate()->firstOrFail();
             $elegidas = $datos['regiones'] ?? [];
@@ -268,9 +271,10 @@ class SeguridadController extends Controller
             $this->auditoria->registrar('seguridad', 'actualizar_bodegas_operativas', $usuario->id,
                 ['bodegas' => $previas], ['bodegas' => $asignaciones]);
 
-            if ($usuario->rolOperativo() === 5 || ($datos['coordinacion'] ?? []) !== []) {
+            if (array_key_exists('coordinacion', $datos)) {
                 $coordinacion->guardarAdicionales($usuario, $datos['coordinacion'] ?? []);
             }
+            $coordinacion->guardarProcesos($actor, $usuario, $datos);
         });
 
         return redirect()->to(route('sistema.usuario', $usuario).'#relaciones')->with('ok', 'Relaciones actualizadas.');

@@ -81,10 +81,10 @@ class FlujoOperativoTest extends TestCase
         $ruta = route('flujo.catalogos.coordinacion');
         $datos = $this->datosInspeccion();
         $regla = ['region_id' => $this->norte->id, 'proceso_id' => $datos['proceso_id'], 'coordinador_id' => $this->ajeno->id];
-        $this->actingAs($this->supervisor)->postJson($ruta, $regla)->assertForbidden();
-        $this->actingAs($this->admin)->postJson($ruta, $regla)->assertJsonValidationErrors('coordinador_id');
-        $this->norte->coordinadoresAdicionales()->attach($this->ajeno);
-        $this->post($ruta, $regla)->assertSessionHasNoErrors();
+        $cambio = $regla + ['responsable_actual' => $this->coordinador->id];
+        $this->actingAs($this->supervisor)->postJson($ruta, $cambio)->assertForbidden();
+        $this->actingAs($this->admin)->postJson($ruta, $cambio)->assertJsonValidationErrors('confirmar_coordinacion');
+        $this->post($ruta, $cambio + ['confirmar_coordinacion' => 1])->assertSessionHasNoErrors();
         $this->get(route('flujo.catalogos'))->assertOk()->assertSee('Coordinación por región y proceso');
         $captura = route('flujo.inspecciones.store');
         $this->actingAs($this->supervisor)->post($captura, $datos + ['coordinador_id' => $this->coordinador->id])->assertSessionHasNoErrors();
@@ -94,7 +94,9 @@ class FlujoOperativoTest extends TestCase
         $otro = DB::table('procesos_inspeccion')->where('id', '!=', $datos['proceso_id'])->value('id');
         $this->post($captura, ['proceso_id' => $otro] + $this->datosInspeccion())->assertSessionHasNoErrors();
         $this->assertSame($this->coordinador->id, Consolidado::latest('id')->first()->coordinador_id);
-        $this->actingAs($this->admin)->post($ruta, ['coordinador_id' => 'principal'] + $regla)->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->post($ruta, [
+            'coordinador_id' => $this->coordinador->id, 'responsable_actual' => $this->ajeno->id, 'confirmar_coordinacion' => 1,
+        ] + $regla)->assertSessionHasNoErrors();
         $this->actingAs($this->supervisor)->post($captura, $this->datosInspeccion())->assertSessionHasNoErrors();
         $this->assertSame($this->coordinador->id, Inspeccion::latest('id')->first()->coordinador_id);
         $this->assertSame($this->ajeno->id, $primero->fresh()->coordinador_id);
@@ -105,7 +107,9 @@ class FlujoOperativoTest extends TestCase
         $this->actingAs($this->ajeno)->post($aprobar, $version)->assertSessionHasNoErrors();
         $this->postJson($aprobar, $version)->assertUnprocessable();
         $this->assertSame(1, $primero->eventos()->where('accion', 'aprobar')->count());
-        $this->norte->coordinador()->dissociate()->save();
+        DB::table('sistema_permisos_usuario')->insert([
+            'user_id' => $this->coordinador->id, 'permiso' => 'flujo.revisar', 'permitido' => false,
+        ]);
         $this->actingAs($this->supervisor)->postJson($captura, $this->datosInspeccion())->assertJsonValidationErrors('region_id');
         $this->assertDatabaseCount('inspecciones', 3);
         $this->get(route('flujo.inspecciones.index', ['q' => 'Arnés', 'coordinador' => $this->ajeno->id]))
@@ -114,10 +118,10 @@ class FlujoOperativoTest extends TestCase
 
     public function test_corte_separa_responsables_de_una_region_y_bloquea_regla_revocada(): void
     {
-        $this->norte->coordinadoresAdicionales()->attach($this->ajeno);
         $datos = $this->datosInspeccion();
         $this->actingAs($this->admin)->post(route('flujo.catalogos.coordinacion'), [
             'region_id' => $this->norte->id, 'proceso_id' => $datos['proceso_id'], 'coordinador_id' => $this->ajeno->id,
+            'responsable_actual' => $this->coordinador->id, 'confirmar_coordinacion' => 1,
         ])->assertSessionHasNoErrors();
         $this->actingAs($this->supervisor)->post(route('flujo.inspecciones.store'), $datos)->assertSessionHasNoErrors();
         $otro = DB::table('procesos_inspeccion')->where('id', '!=', $datos['proceso_id'])->value('id');
@@ -132,6 +136,54 @@ class FlujoOperativoTest extends TestCase
         $this->assertEqualsCanonicalizing([$this->coordinador->id, $this->ajeno->id], $corte->consolidados()->pluck('coordinador_id')->all());
         DB::table('sistema_permisos_usuario')->insert(['user_id' => $this->ajeno->id, 'permiso' => 'flujo.revisar', 'permitido' => false]);
         $this->actingAs($this->supervisor)->postJson(route('flujo.inspecciones.store'), $this->datosInspeccion())->assertJsonValidationErrors('region_id');
+    }
+
+    public function test_usuarios_asignan_procesos_de_una_region_y_catalogos_confirma_traspasos_sin_perder_historial(): void
+    {
+        $region = Region::create(['nombre' => 'Región compartida QA', 'activa' => true]);
+        [$primero, $segundo] = DB::table('procesos_inspeccion')->where('activo', true)->orderBy('id')->limit(2)->pluck('id')->all();
+        $comun = ['password' => 'passwordQA', 'password_confirmation' => 'passwordQA', 'role_id' => $this->coordinador->role_id];
+        $this->actingAs($this->admin)->get(route('admin.usuarios.create'))->assertOk()->assertSee('Responsables por región y proceso');
+        foreach ([$primero, $segundo] as $proceso) {
+            $this->post(route('admin.usuarios.store'), [
+                'name' => 'Coordinación QA '.$proceso, 'email' => "coord{$proceso}@ejemplo.test",
+                'procesos_coordinacion' => ["$region->id/$proceso/0"],
+            ] + $comun)->assertRedirect()->assertSessionHasNoErrors();
+        }
+        $uno = User::where('email', "coord{$primero}@ejemplo.test")->sole();
+        $dos = User::where('email', "coord{$segundo}@ejemplo.test")->sole();
+        $clave = ['region_id' => $region->id, 'proceso_id' => $primero];
+        $this->assertDatabaseCount('region_proceso_coordinador', 2);
+        $this->assertDatabaseHas('region_proceso_coordinador', $clave + ['coordinador_id' => $uno->id]);
+        $this->assertDatabaseHas('region_proceso_coordinador', ['region_id' => $region->id, 'proceso_id' => $segundo, 'coordinador_id' => $dos->id]);
+        $this->assertNull($region->fresh()->coordinador_id);
+        $rrhh = User::factory()->create(['role_id' => 4]);
+        $this->actingAs($rrhh)->postJson(route('rrhh.usuarios.store'), [
+            'name' => 'Coordinación RRHH', 'email' => 'rrhh-coord-proceso@ejemplo.test',
+            'procesos_coordinacion' => ["$region->id/$primero/$uno->id"], 'confirmar_coordinacion' => true,
+        ] + $comun)->assertJsonValidationErrors('procesos_coordinacion');
+        $this->assertDatabaseMissing('users', ['email' => 'rrhh-coord-proceso@ejemplo.test']);
+        $this->actingAs($this->admin);
+        $this->assertDatabaseMissing('region_coordinador_operativo', ['region_id' => $region->id, 'user_id' => $uno->id]);
+        $this->get(route('admin.usuarios.edit', $uno))->assertOk()->assertSee('Asignado a esta cuenta')->assertSee($dos->name);
+        $this->get(route('flujo.catalogos'))->assertOk()->assertSee($uno->name)->assertSee($dos->name);
+
+        $datos = ['name' => $dos->name, 'email' => $dos->email, 'role_id' => $dos->role_id,
+            'procesos_coordinacion' => ["$region->id/$primero/$uno->id"]];
+        $ruta = route('admin.usuarios.update', $dos);
+        $this->putJson($ruta, $datos)->assertJsonValidationErrors('confirmar_coordinacion');
+        $this->put($ruta, $datos + ['confirmar_coordinacion' => 1])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('region_proceso_coordinador', $clave + ['coordinador_id' => $dos->id]);
+
+        $catalogo = route('flujo.catalogos.coordinacion');
+        $this->postJson($catalogo, ['coordinador_id' => $this->coordinador->id, 'responsable_actual' => $uno->id, 'confirmar_coordinacion' => 1] + $clave)
+            ->assertJsonValidationErrors('confirmar_coordinacion');
+        $this->post($catalogo, ['coordinador_id' => $uno->id, 'responsable_actual' => $dos->id, 'confirmar_coordinacion' => 1] + $clave)
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('region_proceso_coordinador', 2);
+        $this->assertDatabaseHas('region_proceso_coordinador', $clave + ['coordinador_id' => $uno->id]);
+        $this->assertDatabaseHas('sistema_auditoria', ['accion' => 'coordinacion_proceso', 'registro' => "$region->id/$primero"]);
+        $this->get(route('admin.usuarios.regiones', $uno))->assertOk()->assertSee('Historial de responsables por proceso')->assertSee($dos->name);
     }
 
     public function test_catalogos_y_usuarios_asocian_coordinacion_sin_cambiar_almacenista(): void

@@ -135,12 +135,29 @@ echo "MySQL verificó cortes simultáneos y compatibilidad concurrente con el co
 
 $coordinacion = app(\App\Services\RegionesCoordinacion::class);
 $procesos = DB::table('procesos_inspeccion')->where('activo', true)->orderBy('id')->limit(2)->pluck('id');
-$regiones[0]->coordinadoresAdicionales()->attach($regiones[1]->coordinador_id);
-$coordinacion->configurarProceso($regiones[0]->id, $procesos[0], $regiones[1]->coordinador_id);
+$coordinacion->configurarProceso($regiones[0]->id, $procesos[0], $regiones[1]->coordinador_id,
+    $operadores[0], $regiones[0]->coordinador_id, confirmado: true);
 DB::transaction(function () use ($coordinacion, $regiones, $procesos) {
     comprobar($coordinacion->paraProceso($regiones[0]->id, $procesos[0])->id === $regiones[1]->coordinador_id,
-        'El proceso configurado debe llegar al coordinador adicional.');
+        'El proceso configurado debe llegar al responsable de ese proceso.');
     comprobar($coordinacion->paraProceso($regiones[0]->id, $procesos[1])->id === $regiones[0]->coordinador_id,
-        'Los demás procesos deben llegar al principal.');
+        'Los demás procesos deben llegar al responsable regional existente.');
 });
-echo "MariaDB/MySQL: coordinación por proceso y respaldo principal verificados.\n";
+echo "MariaDB/MySQL: coordinación por proceso y compatibilidad regional verificados.\n";
+
+$titular = User::findOrFail($regiones[1]->coordinador_id);
+$regional = User::findOrFail($regiones[0]->coordinador_id);
+$porProceso = $crearInspeccion($regiones[0]);
+$porProceso->update(['proceso_id' => $procesos[0], 'coordinador_id' => $titular->id]);
+$consolidado = DB::transaction(fn () => app(\App\Services\ConsolidacionInspecciones::class)
+    ->generar($operadores[0], $titular, new \Illuminate\Database\Eloquent\Collection([$porProceso]),
+        'Proceso por región QA', $fecha, $fecha));
+$coordinacion->configurarProceso($regiones[0]->id, $procesos[0], $regional->id, $operadores[0], $titular->id, confirmado: true);
+$acceso = app(\App\Services\FlujoAcceso::class);
+comprobar($acceso->consolidados($titular)->whereKey($consolidado->id)->exists()
+    && !$acceso->consolidados($regional)->whereKey($consolidado->id)->exists(),
+    'Un traspaso debe conservar el acceso al consolidado anterior solamente para su responsable registrado.');
+comprobar($acceso->inspecciones($titular)->whereKey($porProceso->id)->exists()
+    && !$acceso->inspecciones($regional)->whereKey($porProceso->id)->exists(),
+    'La inspección anterior debe conservar el acceso del coordinador registrado.');
+echo "MariaDB/MySQL: traspaso de responsable y alcance histórico verificados.\n";

@@ -102,7 +102,9 @@ class VigenciaOperativa
         $id = $region->id;
         $responsables = User::where('acceso_activo', true)->where(fn ($q) => $q->whereKey($region->coordinador_id ?? 0)
             ->orWhereHas('regionesOperativas', fn ($r) => $r->whereKey($id))
-            ->orWhereIn('id', DB::table('region_coordinador_operativo')->where('region_id', $id)->select('user_id')))->exists();
+            ->orWhereIn('id', DB::table('region_coordinador_operativo')->where('region_id', $id)->select('user_id'))
+            ->orWhereIn('id', DB::table('region_proceso_coordinador as rpc')->join('procesos_inspeccion as p', 'p.id', '=', 'rpc.proceso_id')
+                ->where('rpc.region_id', $id)->where('p.activo', true)->select('rpc.coordinador_id')))->exists();
         if ($responsables || $this->despachosAbiertos()->where('region_id', $id)->exists()
             || Consolidado::where('estado', '!=', 'cerrado')->whereHas('participantes', fn ($q) => $q->where('region_id', $id))->exists()
             || Inspeccion::where('region_id', $id)->whereDoesntHave('consolidados')->whereHas('lineas')->exists()
@@ -130,6 +132,9 @@ class VigenciaOperativa
             || $this->despachosAbiertos()->where('enviado_por', $id)->exists()
             || DB::table('cortes_requerimientos')->where('operador_id', $id)->where('estado', 'borrador')->exists()
             || Region::where('activa', true)->where('coordinador_id', $id)->exists()
+            || ($usuario->rolOperativo() === 5 && DB::table('region_proceso_coordinador as rpc')
+                ->join('procesos_inspeccion as p', 'p.id', '=', 'rpc.proceso_id')->join('regiones as r', 'r.id', '=', 'rpc.region_id')
+                ->where('rpc.coordinador_id', $id)->where('p.activo', true)->where('r.activa', true)->exists())
             || ($usuario->rolOperativo() === 2 && $usuario->supervisoresAsignados()->where('users.acceso_activo', true)->exists())
             || ($usuario->rolOperativo() === 5 && User::where('coordinador_id', $id)->where('acceso_activo', true)->exists())) {
             $this->impedir('activo', 'Reasigna las responsabilidades operativas o completa las operaciones pendientes antes de desactivar la cuenta.');

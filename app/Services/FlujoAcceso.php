@@ -112,8 +112,31 @@ class FlujoAcceso
 
     private function limitarInspecciones(Builder $consulta, User $usuario, Builder|array $regiones, ?int $sustituto = null): Builder
     {
-        return $consulta->whereIn('region_id', $regiones)
-            ->when($usuario->rolOperativo() === 3, fn ($q) => $q->whereIn('supervisor_id', array_filter([$usuario->id, $sustituto])));
+        if ($usuario->rolOperativo() !== 5) {
+            return $consulta->whereIn('region_id', $regiones)
+                ->when($usuario->rolOperativo() === 3, fn ($q) => $q->whereIn('supervisor_id', array_filter([$usuario->id, $sustituto])));
+        }
+
+        return $consulta->where(function (Builder $q) use ($usuario, $regiones, $sustituto) {
+            $q->where(fn (Builder $legado) => $legado->whereIn('inspecciones.region_id', $regiones)
+                ->where(fn (Builder $origen) => $origen->whereNull('inspecciones.coordinador_id')->orWhereNotExists($this->reglaDeInspeccion())));
+            $q->orWhere(fn (Builder $propia) => $propia->where('inspecciones.coordinador_id', $usuario->id)
+                ->whereExists($this->reglaDeInspeccion())
+                ->whereIn('inspecciones.region_id', $sustituto !== null ? $regiones : Region::where('activa', true)->select('id')));
+        });
+    }
+
+    private function reglaDeInspeccion(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('region_proceso_coordinador as rpc')->select('rpc.region_id')
+            ->whereColumn('rpc.region_id', 'inspecciones.region_id')->whereColumn('rpc.proceso_id', 'inspecciones.proceso_id');
+    }
+
+    private function inspeccionDelConsolidado(Builder $consulta): Builder
+    {
+        // La titularidad del consolidado se comprueba antes de aceptar esta asociación histórica.
+        return $consulta->whereExists($this->reglaDeInspeccion())
+            ->whereIn('inspecciones.region_id', Region::where('activa', true)->select('id'));
     }
 
     public function consolidados(User $usuario, string $permiso = 'consolidados'): Builder
@@ -127,7 +150,7 @@ class FlujoAcceso
         return Consolidado::where(function (Builder $q) use ($usuario, $permiso, $propio) {
             $q->whereRaw('1 = 0');
             if ($propio) {
-                $q->orWhere(fn (Builder $scope) => $this->limitarConsolidados($scope, $usuario, $this->regiones($usuario)));
+                $q->orWhere(fn (Builder $scope) => $this->limitarConsolidados($scope, $usuario, $this->regiones($usuario), porProceso: $usuario->rolOperativo() === 5));
             }
             foreach ($this->delegaciones->vigentes($usuario, 'flujo.'.$permiso) as $delegacion) {
                 if (in_array('flujo.consolidados', $delegacion->permisos, true) && $this->permanente($delegacion->titular, 'consolidados')) {
@@ -137,12 +160,23 @@ class FlujoAcceso
         });
     }
 
-    private function limitarConsolidados(Builder $consulta, User $usuario, Builder|array $regiones): Builder
+    private function limitarConsolidados(Builder $consulta, User $usuario, Builder|array $regiones, bool $porProceso = false): Builder
     {
-        return $consulta->where('coordinador_id', $usuario->id)->where('estado', '!=', 'borrador')
-            ->whereDoesntHave('inspecciones', fn (Builder $i) => $i->whereNotIn('inspecciones.region_id', $regiones))
-            ->whereDoesntHave('participantes', fn (Builder $p) => $p->whereNotIn('region_id', $regiones))
+        $consulta->where('coordinador_id', $usuario->id)->where('estado', '!=', 'borrador')
             ->where(fn (Builder $q) => $q->has('inspecciones')->orHas('participantes'));
+        if (!$porProceso) {
+            return $consulta->whereDoesntHave('inspecciones', fn (Builder $i) => $i->whereNotIn('inspecciones.region_id', $regiones))
+                ->whereDoesntHave('participantes', fn (Builder $p) => $p->whereNotIn('region_id', $regiones));
+        }
+
+        return $consulta->whereDoesntHave('inspecciones', fn (Builder $i) => $i->whereNot(fn (Builder $alcance) => $alcance
+            ->where(fn (Builder $legado) => $legado->whereIn('inspecciones.region_id', $regiones))
+            ->orWhere(fn (Builder $asignada) => $this->inspeccionDelConsolidado($asignada))))
+            ->whereDoesntHave('participantes', fn (Builder $p) => $p->whereNotIn('region_id', $regiones)
+                ->whereNotExists($this->inspeccionDelConsolidado(Inspeccion::query())
+                    ->join('consolidado_inspeccion as ci', 'ci.inspeccion_id', '=', 'inspecciones.id')
+                    ->whereColumn('ci.consolidado_id', 'consolidado_colaboradores.consolidado_id')
+                    ->whereColumn('inspecciones.region_id', 'consolidado_colaboradores.region_id')->select('ci.inspeccion_id')->toBase()));
     }
 
     public function regiones(User $usuario, ?string $permiso = null): Builder
@@ -174,7 +208,13 @@ class FlujoAcceso
     public function regionesRevision(User $usuario, Consolidado $consolidado, string $permiso): array
     {
         if ((int) $consolidado->coordinador_id === (int) $usuario->id && $this->permanente($usuario, $permiso)) {
-            return $this->delegaciones->regionesTitular($usuario);
+            $regiones = $this->delegaciones->regionesTitular($usuario);
+            if ($usuario->rolOperativo() === 5) {
+                $porProceso = $this->inspeccionDelConsolidado($consolidado->inspecciones()->getQuery())->pluck('inspecciones.region_id');
+                $regiones = array_values(array_unique([...$regiones, ...$porProceso->map(fn ($id) => (int) $id)->all()]));
+            }
+
+            return $regiones;
         }
 
         $ids = $consolidado->inspecciones()->pluck('inspecciones.region_id')->merge($consolidado->participantes()->pluck('region_id'));
