@@ -78,10 +78,8 @@
     scrollbar-gutter: stable;
     overscroll-behavior: contain;
 }
-.ev-lienzo [data-paginas] { width: 8.5in; margin: 0 auto; }
+.ev-lienzo [data-paginas] { margin: 0 auto; }
 .ev-papel {
-    width: 8.5in;
-    min-height: 11in;
     margin-bottom: 20px;
     background: white;
     box-shadow: 0 3px 9px #21406226;

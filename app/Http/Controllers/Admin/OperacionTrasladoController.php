@@ -350,7 +350,7 @@ class OperacionTrasladoController extends Controller
         $this->acceso->registrar($alcance, $permiso, $operacion->id);
     }
 
-    public function hoja(Operacion $operacion)
+    public function hoja(Request $request, Operacion $operacion)
     {
         $operacion->load([
             'bodegaOrigen',
@@ -363,6 +363,10 @@ class OperacionTrasladoController extends Controller
 
         $formato = app(\App\Services\FormatosDocumento::class)->emitir('traslado', (string) $operacion->id);
 
-        return view('admin.traslados.hoja', compact('operacion', 'formato'));
+        $vista = view('admin.traslados.hoja', compact('operacion', 'formato'));
+
+        return $request->boolean('pdf') && isset($formato['visual'])
+            ? \App\Services\PdfDocumento::descargar($vista, 'traslado-'.$operacion->id)
+            : $vista;
     }
 }

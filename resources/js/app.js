@@ -591,7 +591,7 @@ document.querySelectorAll('[data-plan-compras]').forEach((formulario) => {
     formulario.dispatchEvent(new Event('input'));
 });
 
-const editorAsignacion = document.querySelector('[data-editor-asignacion]');
-if (editorAsignacion) {
-    import('./editor-asignacion').then(({ iniciarEditor }) => iniciarEditor(editorAsignacion));
+const editorDocumento = document.querySelector('[data-editor-documento]');
+if (editorDocumento) {
+    import('./editor-documento').then(({ iniciarEditor }) => iniciarEditor(editorDocumento));
 }

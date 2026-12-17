@@ -12,7 +12,7 @@ use App\Models\InventarioLoteOperativo;
 use App\Models\Producto;
 use App\Models\Role;
 use App\Models\User;
-use App\Services\DisenoAsignacion;
+use App\Services\DisenoDocumento;
 use App\Services\FormatosDocumento;
 use App\Services\InventarioStockService;
 use Illuminate\Http\UploadedFile;
@@ -481,15 +481,15 @@ class EntregaCustodiaTest extends TestCase
 
     public function test_editor_de_asignacion_restringe_el_diseno_y_exige_publicacion_autorizada(): void
     {
-        $datos = ['base' => 0, 'diseno' => app(DisenoAsignacion::class)->inicial()];
-        $editor = route('sistema.documentos.editor');
+        $datos = ['base' => 0, 'diseno' => app(DisenoDocumento::class)->inicial()];
+        $editor = route('sistema.documentos.editor', 'asignacion');
         $this->actingAs(User::factory()->create(['role_id' => 1]))->get($editor)->assertForbidden();
         foreach (['borrador', 'muestra', 'publicar'] as $accion) {
             $this->postJson($editor.'/'.$accion, $datos)->assertForbidden();
         }
 
         $this->actingAs($this->editorAdmin())->get($editor)->assertOk()->assertSee('Guardar borrador');
-        $this->get(str_replace('/asignacion/', '/traslado/', $editor))->assertNotFound();
+        $this->get(str_replace('/asignacion/', '/otro/', $editor))->assertNotFound();
         $this->postJson($editor.'/publicar', $datos + ['current_password' => 'incorrecta'])
             ->assertUnprocessable()->assertJsonValidationErrors('current_password');
         foreach ([
@@ -510,12 +510,12 @@ class EntregaCustodiaTest extends TestCase
 
     public function test_editor_separa_borradores_muestras_y_versiones_sin_modificar_hojas_anteriores(): void
     {
-        $editor = route('sistema.documentos.editor');
+        $editor = route('sistema.documentos.editor', 'asignacion');
         $servicio = app(FormatosDocumento::class);
         $anterior = $servicio->emitir('asignacion', 'anterior');
         $admin = $this->editorAdmin();
         $this->actingAs($admin);
-        $diseno = app(DisenoAsignacion::class)->inicial();
+        $diseno = app(DisenoDocumento::class)->inicial();
         $diseno['margen'] = 42;
         $diseno['bloques'][2]['texto'] = 'Constancia de equipos';
         $diseno['bloques'][2]['ancho'] = 80;

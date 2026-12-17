@@ -10,7 +10,8 @@
         'Fecha y hora' => ($primerMovimiento->ocurrio_en ?? $primerMovimiento->created_at)?->format('d/m/Y H:i'),
     ];
 @endphp
-@include('documentos.hoja', [
+@include(isset($formato['visual']) ? 'documentos.visual' : 'documentos.hoja', [
+    'tipoDocumento' => 'devolucion', 'fechaDocumento' => ($primerMovimiento->ocurrio_en ?? $primerMovimiento->created_at)?->format('d/m/Y'),
     'referencia' => 'Devolución · '.$grupo,
     'columnas' => ['Código', 'Producto', 'Bodega de origen', 'Condición', 'Cantidad'],
     'filas' => $movimientos->map(fn ($fila) => [

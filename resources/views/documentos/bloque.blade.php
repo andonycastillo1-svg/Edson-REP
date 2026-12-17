@@ -32,7 +32,7 @@
             <thead>
                 <tr>
                     @foreach($columnas as $columna)
-                        <th scope="col" @if($loop->index === 1) style="width: {{ count($columnas) === 5 ? 27 : 34 }}%" @endif>{{ $columna }}</th>
+                        <th scope="col" @if(isset($anchosColumnas[$loop->index])) style="width: {{ $anchosColumnas[$loop->index] }}%" @elseif($loop->index === 1) style="width: {{ count($columnas) === 5 ? 27 : 34 }}%" @endif>{{ $columna }}</th>
                     @endforeach
                 </tr>
             </thead>
@@ -63,6 +63,31 @@
                     </td>
                 @endforeach
             </tr>
+        </table>
+        @break
+    @case('fecha')
+        <p><b>Fecha</b> · {{ $fechaDocumento ?? '—' }}</p>
+        @break
+    @case('campo')
+        <p><b data-etiqueta-campo>{{ $camposDocumento[$campo ?? 'empresa'] ?? '' }}</b> · <span data-valor-campo>{{ $valoresDocumento[$campo ?? 'empresa'] ?? '—' }}</span></p>
+        @break
+    @case('imagen')
+        @if(filled($imagen ?? null))
+            <img class="ep-ilustracion" src="{{ $imagen }}" alt="Imagen del documento">
+        @endif
+        @break
+    @case('tabla')
+        @php
+            $contenidoTabla = \App\Services\DisenoDocumento::tabla($texto);
+            $encabezadosTabla = array_shift($contenidoTabla) ?? [];
+        @endphp
+        <table class="ep-tabla products-table" data-tabla aria-label="Tabla de contenido">
+            <thead><tr>@foreach($encabezadosTabla as $encabezado)<th scope="col">{{ $encabezado }}</th>@endforeach</tr></thead>
+            <tbody>
+                @foreach($contenidoTabla as $fila)
+                    <tr>@foreach($fila as $valor)<td>{{ $valor }}</td>@endforeach</tr>
+                @endforeach
+            </tbody>
         </table>
         @break
     @case('texto')

@@ -1,12 +1,16 @@
-import '../css/editor-asignacion.css';
+import '../css/editor-documento.css';
 
 export function iniciarEditor(editor) {
     const buscar = selector => editor.querySelector(selector);
     const todos = selector => editor.querySelectorAll(selector);
     const accion = nombre => buscar('[data-accion="' + nombre + '"]');
     const { catalogo, borrador, ...estado } = JSON.parse(editor.dataset.config);
+    const [anchoPapel, altoPapel] = JSON.parse(editor.dataset.papel).map(pulgadas => pulgadas * 96);
+    const valoresCampos = JSON.parse(editor.dataset.campos);
+    const campos = Object.fromEntries([...editor.querySelectorAll('[data-prop=campo] option')].map(opcion => [opcion.value, opcion.label]));
     const lienzo = buscar('[data-lienzo]');
     const paginas = buscar('[data-paginas]');
+    paginas.style.width = anchoPapel + 'px';
     const publicar = buscar('[data-publicar]');
     const pdf = buscar('[data-pdf]');
     const margen = buscar('[data-margen]');
@@ -28,7 +32,7 @@ export function iniciarEditor(editor) {
 
     function ajustarZoom() {
         if (!lienzo.clientWidth) return;
-        const valor = escala ?? Math.min(1, (lienzo.clientWidth - 32) / 816);
+        const valor = escala ?? Math.min(1, (lienzo.clientWidth - 32) / anchoPapel);
         paginas.style.zoom = valor;
         buscar('[data-zoom]').textContent = Math.round(valor * 100) + '%';
     }
@@ -36,6 +40,8 @@ export function iniciarEditor(editor) {
     function nuevaPagina() {
         const pagina = document.createElement('div');
         pagina.className = 'ev-papel';
+        pagina.style.width = anchoPapel + 'px';
+        pagina.style.minHeight = altoPapel + 'px';
         pagina.style.padding = diseno.margen + 'pt';
         paginas.append(pagina);
         return pagina;
@@ -59,7 +65,32 @@ export function iniciarEditor(editor) {
         });
         const modelo = buscar('[data-modelo="' + bloque.tipo + '"]');
         elemento.append(modelo.content.cloneNode(true));
-        if (bloque.texto) elemento.querySelector('[data-texto]').textContent = bloque.texto;
+        if (bloque.tipo === 'campo') {
+            elemento.querySelector('[data-etiqueta-campo]').textContent = campos[bloque.campo];
+            elemento.querySelector('[data-valor-campo]').textContent = valoresCampos[bloque.campo] ?? '—';
+        } else if (bloque.tipo === 'imagen') {
+            if (bloque.imagen) {
+                const img = document.createElement('img');
+                img.className = 'ep-ilustracion';
+                img.src = bloque.imagen;
+                img.alt = 'Imagen del documento';
+                elemento.append(img);
+            } else elemento.append('Selecciona una imagen');
+        } else if (bloque.tipo === 'tabla') {
+            const [titulos = [], ...filas] = (bloque.texto || '').split(/\r?\n/).filter(linea => linea.trim())
+                .map(linea => linea.split('|').map(celda => celda.trim()));
+            const tabla = elemento.querySelector('[data-tabla]');
+            titulos.forEach(titulo => {
+                const celda = document.createElement('th');
+                celda.scope = 'col';
+                celda.textContent = titulo;
+                tabla.tHead.rows[0].append(celda);
+            });
+            filas.forEach(fila => {
+                const linea = tabla.tBodies[0].insertRow();
+                fila.forEach(celda => { linea.insertCell().textContent = celda; });
+            });
+        } else if (bloque.texto) elemento.querySelector('[data-texto]').textContent = bloque.texto;
         if (pos === indice) {
             const tirador = document.createElement('span');
             tirador.dataset.tirador = bloque.alineacion === 'right' ? 'left' : 'right';
@@ -77,7 +108,7 @@ export function iniciarEditor(editor) {
             if (i && bloque.salto) pagina = nuevaPagina();
             const nodo = pieza(bloque, i);
             pagina.append(nodo);
-            if (pagina.childElementCount > 1 && pagina.scrollHeight > 1057) {
+            if (pagina.childElementCount > 1 && pagina.scrollHeight > Math.ceil(altoPapel) + 1) {
                 pagina = nuevaPagina();
                 pagina.append(nodo);
             }
@@ -95,17 +126,20 @@ export function iniciarEditor(editor) {
         const info = catalogo[bloque.tipo];
         buscar('[data-nombre]').textContent = info.nombre;
         buscar('[data-obligatorio]').hidden = !info.obligatorio;
-        buscar('[data-tipografia]').hidden = bloque.tipo === 'logo';
+        buscar('[data-tipografia]').hidden = ['logo', 'imagen'].includes(bloque.tipo);
+        buscar('[data-editar-imagen]').hidden = bloque.tipo !== 'imagen';
+        buscar('[data-editar-tabla]').hidden = bloque.tipo !== 'tabla';
+        buscar('[data-editar-campo]').hidden = bloque.tipo !== 'campo';
         buscar('[data-editar-texto]').hidden = !['encabezado', 'condiciones', 'texto'].includes(bloque.tipo);
         const texto = buscar('[data-prop=texto]');
         texto.placeholder = buscar('[data-modelo="' + bloque.tipo + '"]').content.querySelector('[data-texto]')?.textContent || 'Escribe una nota';
         buscar('[data-editar-texto] small').hidden = bloque.tipo === 'texto';
         buscar('[data-prop=ancho]').min = info.minimo;
         buscar('[data-prop=tamano]').max = info.maximo;
-        buscar('[data-prop=tamano]').closest('label').hidden = bloque.tipo === 'logo';
+        buscar('[data-prop=tamano]').closest('label').hidden = ['logo', 'imagen'].includes(bloque.tipo);
         buscar('[data-prop=salto]').disabled = indice === 0;
         todos('[data-prop]').forEach(control => {
-            const propiedad = control.dataset.prop;
+            const propiedad = control.dataset.prop === 'textoTabla' ? 'texto' : control.dataset.prop;
             if (control.type === 'checkbox') control.checked = indice > 0 && bloque.salto;
             else if (control !== document.activeElement || control.type !== 'textarea') control.value = bloque[propiedad] ?? '';
             if (control.type === 'range') buscar('[data-valor="' + propiedad + '"]').textContent = control.value + (propiedad === 'ancho' ? '%' : ' pt');
@@ -118,7 +152,7 @@ export function iniciarEditor(editor) {
         todos('[data-elemento]').forEach(boton => {
             const tipo = boton.dataset.elemento;
             boton.setAttribute('aria-pressed', bloque.tipo === tipo);
-            boton.querySelector('span').textContent = tipo !== 'texto' && diseno.bloques.some(b => b.tipo === tipo) ? '✓' : '+';
+            boton.querySelector('span').textContent = !catalogo[tipo].repetible && diseno.bloques.some(b => b.tipo === tipo) ? '✓' : '+';
         });
     }
 
@@ -146,7 +180,7 @@ export function iniciarEditor(editor) {
 
     function insertar(tipo, hasta) {
         const existe = diseno.bloques.findIndex(b => b.tipo === tipo);
-        if (tipo !== 'texto' && existe >= 0) {
+        if (!catalogo[tipo].repetible && existe >= 0) {
             if (hasta === undefined) {
                 indice = existe;
                 actualizar(false, true);
@@ -163,10 +197,42 @@ export function iniciarEditor(editor) {
         const campo = e.target;
         if (campo === margen) diseno.margen = Number(margen.value);
         else if (campo.dataset.prop) {
-            diseno.bloques[indice][campo.dataset.prop] = campo.type === 'range' ? Number(campo.value)
+            const propiedad = campo.dataset.prop === 'textoTabla' ? 'texto' : campo.dataset.prop;
+            diseno.bloques[indice][propiedad] = campo.type === 'range' ? Number(campo.value)
                 : campo.type === 'checkbox' ? campo.checked : campo.value || null;
         } else return;
         actualizar();
+    });
+
+    buscar('[data-imagen]').addEventListener('change', async ({ target }) => {
+        const archivo = target.files[0];
+        const bloque = diseno.bloques[indice];
+        target.value = '';
+        if (!archivo || bloque.tipo !== 'imagen') return;
+        if (!['image/png', 'image/jpeg'].includes(archivo.type) || archivo.size > 3_000_000) {
+            avisar('Selecciona un PNG o JPEG de hasta 3 MB.', true);
+            return;
+        }
+        try {
+            const foto = await createImageBitmap(archivo);
+            const factor = Math.min(1, 700 / Math.max(foto.width, foto.height));
+            const lienzoImagen = document.createElement('canvas');
+            lienzoImagen.width = Math.max(1, Math.round(foto.width * factor));
+            lienzoImagen.height = Math.max(1, Math.round(foto.height * factor));
+            const pincel = lienzoImagen.getContext('2d');
+            pincel.fillStyle = '#fff';
+            pincel.fillRect(0, 0, lienzoImagen.width, lienzoImagen.height);
+            pincel.drawImage(foto, 0, 0, lienzoImagen.width, lienzoImagen.height);
+            foto.close();
+            const imagen = lienzoImagen.toDataURL('image/jpeg', .78);
+            if (imagen.length > 275000) throw new Error();
+            if (diseno.bloques.includes(bloque)) {
+                bloque.imagen = imagen;
+                actualizar();
+            }
+        } catch {
+            avisar('No se pudo leer la imagen. Intenta con otro archivo.', true);
+        }
     });
 
     paginas.addEventListener('keydown', e => {
@@ -235,7 +301,8 @@ export function iniciarEditor(editor) {
         pendiente = true;
         const cuerpo = { base: estado.base, diseno };
         if (tipo === 'publicar') cuerpo.current_password = publicar.querySelector('input').value;
-        if (tipo === 'muestra') cuerpo.cantidad = Number(buscar('[data-cantidad]').value);
+        if (editor.dataset.revision) cuerpo.revision = editor.dataset.revision;
+        if (tipo === 'muestra' && buscar('[data-cantidad]')) cuerpo.cantidad = Number(buscar('[data-cantidad]').value);
         editor.inert = true;
         publicar.querySelector('[type=submit]').disabled = true;
         buscar('[data-error]').textContent = '';

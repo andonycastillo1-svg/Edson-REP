@@ -219,6 +219,50 @@ class InventarioFlujosTest extends TestCase
         $this->assertDatabaseHas('inventarios', ['stock_tipo' => 'nuevo', 'cantidad' => 2]);
     }
 
+    public function test_editor_aplica_disenos_de_traslados_y_devoluciones_a_nuevas_emisiones(): void
+    {
+        Storage::fake('documentos');
+        DB::table('sistema_superadministradores')->insert(['user_id' => $this->admin->id, 'activo' => true]);
+        $this->actingAs($this->admin);
+        $this->agregarStock($this->principal, 4);
+
+        $traslado = [
+            'bodega_origen_id' => $this->principal->id, 'bodega_destino_id' => $this->regional->id,
+            'lineas' => [['producto_codigo' => $this->producto->codigo, 'cantidad' => 1]],
+        ];
+        $this->post(route('admin.operaciones.traslados.store'), $traslado)->assertSessionHasNoErrors();
+        $anterior = route('admin.operaciones.traslados.hoja', Operacion::sole());
+        $this->get($anterior)->assertOk()->assertSee('Hoja de traslado');
+
+        foreach (['traslado' => 'Despacho visual QA', 'devolucion' => 'Acta visual QA'] as $tipo => $titulo) {
+            $editor = route('sistema.documentos.editor', $tipo);
+            $this->get($editor)->assertOk()->assertSee('Vista previa PDF');
+            $diseno = app(\App\Services\DisenoDocumento::class)->inicial($tipo);
+            $diseno['bloques'][2]['texto'] = $titulo;
+            $datos = ['base' => 0, 'diseno' => $diseno, 'current_password' => 'password'];
+            $this->postJson($editor.'/muestra', $datos + ['cantidad' => 100])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+            $this->postJson($editor.'/publicar', $datos)->assertOk();
+            $this->assertDatabaseHas('documento_formatos', ['tipo' => $tipo]);
+        }
+
+        $this->get($anterior)->assertOk()->assertDontSee('Despacho visual QA');
+        $this->post(route('admin.operaciones.traslados.store'), $traslado)->assertSessionHasNoErrors();
+        $ruta = route('admin.operaciones.traslados.hoja', Operacion::latest('id')->first());
+        $this->get($ruta)->assertOk()->assertSee('Despacho visual QA')->assertSee('Regional')->assertSee('Filtro');
+        $this->get($ruta.'?pdf=1')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+
+        $asignacion = $this->custodiaHistorica($this->principal, 1);
+        $this->post(route('devoluciones.registrar', $asignacion->colaborador_codigo), $this->datosDevolucion($asignacion))
+            ->assertSessionHasNoErrors();
+        $archivo = DB::table('asignacion_inventario_archivos')->where('tipo_documento', 'devolucion_generada')->sole();
+        $pdf = Storage::disk('documentos')->get($archivo->ruta);
+        $this->assertStringStartsWith('%PDF', $pdf);
+        $this->get(route('devoluciones.vista_previa', $archivo->grupo_devolucion))->assertOk()
+            ->assertSee('Acta visual QA')->assertSee('Persona')->assertSee('Filtro');
+        $this->get(route('devoluciones.pdf', $archivo->grupo_devolucion))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertSame($pdf, Storage::disk('documentos')->get($archivo->ruta));
+    }
+
     public function test_traslado_solo_admite_una_decision_y_conserva_las_unidades(): void
     {
         $this->actingAs($this->admin);

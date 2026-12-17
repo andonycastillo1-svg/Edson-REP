@@ -183,7 +183,7 @@ TEXTO;
             'empresa' => IdentidadEmpresa::nombreVisible($identidad),
             'identidad' => Arr::only($identidad, ['razon_social', 'direccion', 'telefono', 'correo_corporativo', 'identificacion_tributaria', 'pais']),
             'moneda' => $identidad['moneda'] ?? 'GTQ',
-            'encabezado' => '', 'titulo' => self::TIPOS[$tipo], 'departamento' => '',
+            'encabezado' => '', 'titulo' => self::TIPOS[$tipo] ?? 'Documento personalizado', 'departamento' => '',
             'introduccion' => '', 'condiciones' => $tipo === 'asignacion' ? $condiciones : '',
             'aceptacion' => $tipo === 'asignacion' ? 'He leído y acepto las condiciones del uso de herramienta y equipo de la empresa.' : '',
             'firma_1' => $tipo === 'devolucion' ? 'Firma de quien registra' : 'Firma de quien entrega',

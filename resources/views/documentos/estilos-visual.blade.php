@@ -5,6 +5,7 @@
     .ep-bloque .ep-meta { font-size: .83em; color: #435b74; margin-top: 2pt; }
     .ep-bloque .ep-texto { white-space: pre-line; }
     .ep-bloque img { display: inline-block; max-width: 100%; max-height: 75pt; vertical-align: middle; }
+    .ep-bloque img.ep-ilustracion { width: auto; max-height: 260pt; }
     .ep-bloque table { border-collapse: collapse; width: 100%; table-layout: fixed; color: inherit; font: inherit; text-align: inherit; }
     .ep-bloque thead { display: table-header-group; }
     .ep-bloque tr, .ep-firmas, .ep-logo { page-break-inside: avoid; break-inside: avoid; }

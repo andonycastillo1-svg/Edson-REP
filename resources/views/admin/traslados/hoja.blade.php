@@ -10,7 +10,8 @@
         ...(in_array('observaciones', $formato['campos'], true) && $operacion->observacion ? ['Observación' => $operacion->observacion] : []),
     ];
 @endphp
-@include('documentos.hoja', [
+@include(isset($formato['visual']) ? 'documentos.visual' : 'documentos.hoja', [
+    'tipoDocumento' => 'traslado', 'fechaDocumento' => $operacion->created_at?->format('d/m/Y'),
     'referencia' => 'Solicitud #'.$operacion->id,
     'columnas' => ['Código', 'Producto', 'Cantidad'],
     'filas' => $operacion->detalles->map(fn ($fila) => [$fila->producto_codigo, $fila->producto?->nombre, $fila->cantidad]),

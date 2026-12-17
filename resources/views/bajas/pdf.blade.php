@@ -17,7 +17,8 @@
         $actuaciones ? 'Seguimiento de RR. HH.'."\n".$actuaciones : null,
     ]));
 @endphp
-@include('documentos.hoja', [
+@include(isset($plantilla['visual']) ? 'documentos.visual' : 'documentos.hoja', [
+    'tipoDocumento' => 'devolucion', 'fechaDocumento' => $registro->verificado_en->format('d/m/Y'),
     'referencia' => 'Expediente de baja #'.$registro->id,
     'formato' => $plantilla,
     'columnas' => ['Código', 'Producto', 'Asignados', 'Buen estado', 'Dañados', 'Faltantes', 'Referencia'],
