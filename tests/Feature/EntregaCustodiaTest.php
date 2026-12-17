@@ -12,6 +12,8 @@ use App\Models\InventarioLoteOperativo;
 use App\Models\Producto;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\DisenoAsignacion;
+use App\Services\FormatosDocumento;
 use App\Services\InventarioStockService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -467,6 +469,106 @@ class EntregaCustodiaTest extends TestCase
         } finally {
             unlink($archivo);
         }
+    }
+
+    private function editorAdmin(): User
+    {
+        $admin = User::factory()->create(['role_id' => 1]);
+        DB::table('sistema_superadministradores')->insert(['user_id' => $admin->id, 'activo' => true]);
+
+        return $admin;
+    }
+
+    public function test_editor_de_asignacion_restringe_el_diseno_y_exige_publicacion_autorizada(): void
+    {
+        $datos = ['base' => 0, 'diseno' => app(DisenoAsignacion::class)->inicial()];
+        $editor = route('sistema.documentos.editor');
+        $this->actingAs(User::factory()->create(['role_id' => 1]))->get($editor)->assertForbidden();
+        foreach (['borrador', 'muestra', 'publicar'] as $accion) {
+            $this->postJson($editor.'/'.$accion, $datos)->assertForbidden();
+        }
+
+        $this->actingAs($this->editorAdmin())->get($editor)->assertOk()->assertSee('Guardar borrador');
+        $this->get(str_replace('/asignacion/', '/traslado/', $editor))->assertNotFound();
+        $this->postJson($editor.'/publicar', $datos + ['current_password' => 'incorrecta'])
+            ->assertUnprocessable()->assertJsonValidationErrors('current_password');
+        foreach ([
+            ['tipo' => 'html'], ['texto' => '<script>alert(1)</script>'], ['url' => 'https://example.invalid'],
+            ['fuente' => 'url(x)'], ['alineacion' => 'left;position:absolute'], ['ancho' => 101],
+            ['borde' => -1], ['tamano' => 24], ['tipo' => 'productos'],
+        ] as $invalido) {
+            $prueba = $datos;
+            $prueba['diseno']['bloques'][2] = $invalido + $prueba['diseno']['bloques'][2];
+            $this->postJson($editor.'/borrador', $prueba)->assertUnprocessable();
+        }
+        array_pop($datos['diseno']['bloques']);
+        $this->postJson($editor.'/publicar', $datos + ['current_password' => 'password'])
+            ->assertUnprocessable()->assertJsonValidationErrors('diseno');
+        $this->assertDatabaseCount('documento_formatos', 0);
+        $this->assertDatabaseCount('documento_versiones_emitidas', 0);
+    }
+
+    public function test_editor_separa_borradores_muestras_y_versiones_sin_modificar_hojas_anteriores(): void
+    {
+        $editor = route('sistema.documentos.editor');
+        $servicio = app(FormatosDocumento::class);
+        $anterior = $servicio->emitir('asignacion', 'anterior');
+        $admin = $this->editorAdmin();
+        $this->actingAs($admin);
+        $diseno = app(DisenoAsignacion::class)->inicial();
+        $diseno['margen'] = 42;
+        $diseno['bloques'][2]['texto'] = 'Constancia de equipos';
+        $diseno['bloques'][2]['ancho'] = 80;
+        $diseno['bloques'][2]['alineacion'] = 'right';
+        $diseno['bloques'][6]['salto'] = true;
+        $datos = ['base' => 0, 'diseno' => $diseno];
+        $this->postJson($editor.'/borrador', $datos)->assertOk();
+        $this->get($editor)->assertViewHas('borrador', $datos);
+        $this->actingAs($this->editorAdmin())->get($editor)->assertViewHas('borrador', null);
+        $muestra = $this->actingAs($admin)->postJson($editor.'/muestra', $datos + ['cantidad' => 100])
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', $muestra->getContent());
+        $this->assertDatabaseCount('documento_formatos', 0);
+        $this->assertDatabaseCount('documento_versiones_emitidas', 1);
+        $this->assertDatabaseCount('asignaciones_inventarios', 0);
+
+        $datos['current_password'] = 'password';
+        $version = $this->postJson($editor.'/publicar', $datos)->assertOk()->json('version');
+        $this->postJson($editor.'/publicar', $datos)->assertUnprocessable()->assertJsonValidationErrors('base');
+        $this->assertDatabaseCount('documento_formatos', 1);
+        $this->assertDatabaseHas('sistema_auditoria', ['actor_id' => $admin->id, 'accion' => 'publicar_formato_documento']);
+        $this->get($editor)->assertOk()->assertViewHas('borrador', null);
+        $this->get(route('sistema.documentos', ['tipo' => 'asignacion']))->assertOk()->assertSee('Hay un diseño visual vigente');
+        $this->get(route('sistema.documentos.version', ['asignacion', $version]))->assertOk()
+            ->assertSee('Constancia de equipos')->assertSee('margin: 42pt')->assertSee('class="ep-salto"', false);
+        $this->assertSame($anterior, $servicio->emitir('asignacion', 'anterior'));
+        $this->assertArrayNotHasKey('visual', $servicio->fusionar('traslado', null));
+        $this->assertArrayNotHasKey('visual', $servicio->fusionar('devolucion', null));
+
+        $this->actingAs($this->almacenista);
+        $this->crearSalida($this->datosSalida());
+        $grupo = EntregaInventario::sole()->id;
+        $hoja = route('operador.asignaciones.pdf', $grupo);
+        $saldo = $this->saldo('nuevo');
+        $this->get($hoja)->assertOk()->assertSee('Constancia de equipos')->assertSee('Persona destinataria')
+            ->assertSee('Botas')->assertSee('P01')->assertSee('Descargar PDF')->assertDontSee('Ana Campo Demo');
+        $this->get($hoja.'?pdf=1')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $portatil = app(\App\Services\HojaAsignacion::class)->vista($this->almacenista, $grupo, portatil: true)->render();
+        $this->assertStringContainsString('Constancia de equipos', $portatil);
+        $this->assertStringContainsString('data:image/png;base64,', $portatil);
+        $this->assertStringNotContainsString('Descargar PDF', $portatil);
+        $this->assertSame($saldo, $this->saldo('nuevo'));
+        $this->assertDatabaseCount('asignacion_movimientos', 1);
+
+        $this->actingAs($admin)->post(route('sistema.documentos.publicar', 'asignacion'), [
+            'empresa' => 'Entidad QA', 'titulo' => 'Plantilla clásica QA', 'firma_1' => 'Entrega', 'firma_2' => 'Recibe',
+            'distribucion' => 'compacta', 'ancho_logo' => 64, 'current_password' => 'password',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertArrayNotHasKey('visual', $servicio->emitir('asignacion', 'clasica'));
+        $this->actingAs($this->almacenista)->get($hoja)->assertSee('Constancia de equipos')->assertDontSee('Plantilla clásica QA');
+        $this->actingAs($admin)->post(route('sistema.documentos.restaurar', ['asignacion', $version]),
+            ['current_password' => 'password'])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame($diseno, $servicio->emitir('asignacion', 'restaurada')['visual']);
     }
 
     public function test_plantillas_solo_superadmin_muestra_pdf_y_fija_version_de_hoja(): void

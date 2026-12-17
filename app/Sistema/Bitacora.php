@@ -26,6 +26,7 @@ class Bitacora
         return match ($accion) {
             'cambiar_vigencia' => 'Cambiar el estado de un registro',
             'configuracion_inicial' => 'Guardar configuración inicial',
+            'guardar_borrador_asignacion' => 'Guardar borrador de asignación',
             'publicar_formato_documento' => 'Publicar plantilla',
             'restaurar_formato_documento' => 'Restaurar y publicar plantilla',
             'logotipo_empresa' => 'Actualizar logotipo empresarial',

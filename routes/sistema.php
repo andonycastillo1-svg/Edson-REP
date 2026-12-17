@@ -36,6 +36,11 @@ Route::name('sistema.')->middleware(['auth', 'auto.logout'])->group(function () 
         Route::get('/', [ConfiguracionController::class, 'index'])->middleware('sistema.permiso:configuracion')->name('configuracion');
         Route::controller(FormatoDocumentoController::class)->prefix('plantillas-documentos')->group(function () {
             Route::get('/', 'index')->name('documentos');
+            Route::middleware('sistema.permiso:seguridad')->prefix('asignacion/editor')->group(function () {
+                Route::get('/', 'editor')->name('documentos.editor');
+                Route::post('{accion}', 'guardarDiseno')->whereIn('accion', ['muestra', 'borrador', 'publicar'])
+                    ->middleware('throttle:20,1')->name('documentos.editor.accion');
+            });
             Route::get('{tipo}/versiones/{version}', 'consultarVersion')->whereNumber('version')->middleware('throttle:20,1')->name('documentos.version');
             Route::post('{tipo}/versiones/{version}', 'restaurar')->whereNumber('version')->middleware('throttle:20,1')->name('documentos.restaurar');
             Route::post('{tipo}/vista-previa', 'vistaPrevia')->middleware('throttle:20,1')->name('documentos.vista_previa');
