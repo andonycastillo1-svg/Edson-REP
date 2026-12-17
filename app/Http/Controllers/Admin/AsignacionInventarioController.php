@@ -720,7 +720,12 @@ class AsignacionInventarioController extends Controller
 
     public function pdf(string $grupo)
     {
-        return app(\App\Services\HojaAsignacion::class)->vista(auth()->user(), $grupo);
+        $vista = app(\App\Services\HojaAsignacion::class)->vista(auth()->user(), $grupo);
+        if (request()->boolean('pdf') && isset($vista->getData()['formato']['visual'])) {
+            return \App\Services\PdfDocumento::descargar($vista, 'asignacion');
+        }
+
+        return $vista;
     }
 
     public function uploadPdfFirmado(Request $request, AsignacionInventario $asignacion)

@@ -3,15 +3,18 @@
 namespace App\Http\Controllers\Sistema;
 
 use App\Http\Controllers\Controller;
+use App\Services\DisenoAsignacion;
 use App\Services\FormatosDocumento;
+use App\Services\PdfDocumento;
+use App\Sistema\Ajustes;
 use App\Sistema\Auditoria;
 use App\Sistema\IdentidadEmpresa;
 use App\Sistema\Permisos;
 use App\Sistema\Seguridad;
-use Dompdf\Dompdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class FormatoDocumentoController extends Controller
 {
@@ -85,7 +88,90 @@ class FormatoDocumentoController extends Controller
         return DB::table('documento_formatos')->where('tipo', $tipo)->where('id', $version)->firstOrFail();
     }
 
-    private function muestra(Request $request, string $tipo, array $formato)
+    public function editor(Request $request, DisenoAsignacion $editor, Ajustes $ajustes)
+    {
+        $vigente = $this->formatos->vigente('asignacion');
+        $formato = $this->formatos->fusionar('asignacion', $vigente->configuracion);
+        $borrador = $ajustes->leer('borrador.asignacion.'.$request->user()->id);
+        $catalogo = $editor->catalogo();
+        $base = (int) $vigente->id;
+        $inicial = $formato['visual'] ?? $editor->inicial();
+        if ($borrador && $borrador['base'] !== $base && $borrador['diseno'] == $inicial) {
+            $borrador = null;
+        }
+
+        return view('sistema.editor-asignacion', compact('base', 'inicial', 'borrador', 'catalogo')
+            + $this->datosMuestra('asignacion', $formato, 2, true));
+    }
+
+    public function guardarDiseno(Request $request, string $accion, DisenoAsignacion $editor, Seguridad $seguridad, Auditoria $auditoria)
+    {
+        $datos = $request->validate([
+            'base' => ['required', 'integer', 'min:0'],
+            'cantidad' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+        $diseno = $editor->validar($request->input('diseno'), $accion === 'publicar');
+        $base = (int) $datos['base'];
+        $usuario = $request->user();
+
+        if ($accion === 'muestra') {
+            $vigente = $this->baseEditor($base);
+            $formato = $this->formatos->fusionar('asignacion', $vigente->configuracion);
+            $formato['visual'] = $diseno;
+
+            return $this->muestra($request, 'asignacion', $formato, $datos['cantidad'] ?? 2, true);
+        }
+
+        if ($accion === 'borrador') {
+            DB::transaction(function () use ($seguridad, $usuario, $base, $diseno, $auditoria) {
+                $seguridad->bloquear();
+                abort_unless(app(Permisos::class)->esSuperadministrador($usuario->fresh()), 403);
+                $this->baseEditor($base);
+                DB::table('sistema_ajustes')->upsert([[
+                    'clave' => 'borrador.asignacion.'.$usuario->id,
+                    'valor' => json_encode(compact('base', 'diseno'), JSON_THROW_ON_ERROR),
+                ]], ['clave'], ['valor']);
+                $auditoria->registrar('seguridad', 'guardar_borrador_asignacion', $usuario->id, null, ['version' => $base]);
+            });
+
+            return response()->json(['mensaje' => 'Borrador guardado.']);
+        }
+
+        abort_unless($accion === 'publicar', 404);
+        $clave = $request->validate(['current_password' => ['required', 'string', 'max:255']])['current_password'];
+        $version = $seguridad->cambiar($usuario, $clave, function ($actor) use ($base, $diseno, $auditoria) {
+            $vigente = $this->baseEditor($base);
+            // Copiar solo la configuración explícita. La identidad se fija al emitir cada hoja.
+            $config = json_decode($vigente->configuracion ?? '{}', true, flags: JSON_THROW_ON_ERROR);
+            $config['visual'] = $diseno;
+
+            return $this->publicarVersion('asignacion', $config, $actor->id, $auditoria);
+        });
+
+        return response()->json(['mensaje' => 'Versión #'.$version.' publicada.', 'version' => $version]);
+    }
+
+    private function baseEditor(int $base): object
+    {
+        $vigente = $this->formatos->vigente('asignacion');
+        if ((int) $vigente->id !== $base) {
+            throw ValidationException::withMessages([
+                'base' => 'Cambió la versión publicada. Recarga el editor y revisa la nueva base.',
+            ]);
+        }
+
+        return $vigente;
+    }
+
+    private function muestra(Request $request, string $tipo, array $formato, int $cantidad = 1, bool $pdf = false)
+    {
+        $vista = view(isset($formato['visual']) ? 'documentos.asignacion-visual' : 'documentos.hoja',
+            $this->datosMuestra($tipo, $formato, $cantidad, isset($formato['visual'])));
+
+        return ($pdf || $request->boolean('pdf')) ? PdfDocumento::descargar($vista, 'muestra-'.$tipo) : $vista;
+    }
+
+    private function datosMuestra(string $tipo, array $formato, int $cantidad, bool $visual = false): array
     {
         $visible = $formato['campos'];
         $datosMuestra = $tipo === 'traslado'
@@ -97,6 +183,14 @@ class FormatoDocumentoController extends Controller
             ...(in_array('recepcion', $visible, true) ? ['Fecha de recepción' => now()->format('d/m/Y H:i')] : []),
             ...(in_array('observaciones', $visible, true) ? ['Observaciones' => 'Información de muestra'] : []),
         ];
+        if ($visual) {
+            $datosMuestra += [
+                'Bodega de salida' => 'Bodega Norte Demo',
+                'Responsable de entrega' => 'Responsable Demo',
+                'Responsable de recepción' => 'Ana Campo Demo',
+                ...(in_array('valor', $visible, true) ? ['Valor histórico total' => IdentidadEmpresa::simbolo($formato['moneda']).' '.number_format(110 * $cantidad, 2)] : []),
+            ];
+        }
         $columnas = ['Código', 'Producto', 'Cantidad'];
         $articulo = ['BOTA-DEMO', 'Bota de seguridad', 2];
         if ($tipo === 'devolucion') {
@@ -111,23 +205,29 @@ class FormatoDocumentoController extends Controller
             $columnas[] = 'Costo unitario';
             $articulo[] = IdentidadEmpresa::simbolo($formato['moneda'] ?? null).' 55.00';
         }
-        $muestra = view('documentos.hoja', [
+        $filas = [$articulo];
+        for ($i = 2; $i <= $cantidad; $i++) {
+            $filas[] = array_replace($articulo, [0 => 'DEMO-'.$i, 1 => $i % 2 ? 'Camisa operativa' : 'Guantes de protección']);
+        }
+
+        return [
             'formato' => $formato, 'referencia' => 'Muestra · Datos ficticios',
-            'datos' => $datosMuestra, 'columnas' => $columnas, 'filas' => [$articulo],
+            'datos' => $datosMuestra, 'columnas' => $columnas, 'filas' => $filas,
             'firmantes' => ['Responsable Demo', 'Ana Campo Demo'],
             'puestosFirmantes' => $tipo === 'asignacion' ? [null, $datosMuestra['Puesto'] ?? null] : null,
-            'pdfServidor' => $request->boolean('pdf'),
-        ]);
-        if (!$request->boolean('pdf')) {
-            return $muestra;
-        }
-        $pdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans', 'defaultMediaType' => 'print']);
-        $pdf->setPaper('letter');
-        $pdf->loadHtml($muestra->render());
-        $pdf->render();
+        ];
+    }
 
-        return response($pdf->output())->header('Content-Type', 'application/pdf')
-            ->header('Content-Disposition', 'attachment; filename="muestra-'.$tipo.'.pdf"');
+    private function publicarVersion(string $tipo, array $config, int $actor, Auditoria $auditoria): int
+    {
+        $antes = $this->formatos->vigente($tipo)->id;
+        $id = DB::table('documento_formatos')->insertGetId([
+            'tipo' => $tipo, 'configuracion' => json_encode($config, JSON_THROW_ON_ERROR),
+            'publicado_por' => $actor, 'created_at' => now(),
+        ]);
+        $auditoria->registrar('sistema', 'publicar_formato_documento', $tipo, ['version' => $antes], ['version' => $id]);
+
+        return $id;
     }
 
     public function publicar(Request $request, string $tipo, Seguridad $seguridad, Auditoria $auditoria)
@@ -135,12 +235,7 @@ class FormatoDocumentoController extends Controller
         $datos = $this->validar($request, $tipo);
         $clave = $request->validate(['current_password' => ['required', 'string', 'max:255']])['current_password'];
         $seguridad->cambiar($request->user(), $clave, function ($actor) use ($tipo, $datos, $auditoria) {
-            $antes = $this->formatos->vigente($tipo)->id;
-            $id = DB::table('documento_formatos')->insertGetId([
-                'tipo' => $tipo, 'configuracion' => json_encode($this->formatos->preparar($tipo, $datos), JSON_THROW_ON_ERROR),
-                'publicado_por' => $actor->id, 'created_at' => now(),
-            ]);
-            $auditoria->registrar('sistema', 'publicar_formato_documento', $tipo, ['version' => $antes], ['version' => $id]);
+            $this->publicarVersion($tipo, $this->formatos->preparar($tipo, $datos), $actor->id, $auditoria);
         });
 
         return redirect()->route('sistema.documentos', ['tipo' => $tipo])->with('ok', 'Nueva versión publicada.');
