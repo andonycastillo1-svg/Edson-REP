@@ -508,6 +508,89 @@ class EntregaCustodiaTest extends TestCase
         $this->assertDatabaseCount('documento_versiones_emitidas', 0);
     }
 
+    public function test_editor_configura_campos_columnas_y_firmas_con_formatos_autorizados(): void
+    {
+        $admin = $this->editorAdmin();
+        $editor = route('sistema.documentos.editor', 'asignacion');
+        $this->actingAs($admin);
+        $disenos = app(DisenoDocumento::class);
+        $diseno = $disenos->inicial();
+        $catalogo = $disenos->catalogo();
+        $diseno['bloques'][4]['columnas'] = [
+            ['campo' => 'Producto', 'etiqueta' => 'Artículo entregado', 'formato' => 'original'],
+            ['campo' => 'Código', 'formato' => 'original'],
+            ['campo' => 'Cantidad', 'formato' => 'decimal'],
+            ['campo' => 'Costo unitario', 'etiqueta' => 'Costo acreditado', 'formato' => 'moneda'],
+        ];
+        $diseno['bloques'][6]['firmas'] = [
+            'campos' => ['nombre', 'firma'], 'distribucion' => 'filas', 'altura' => 33, 'espacio' => 9,
+            'titulos' => ['Autorizó salida', 'Confirmó entrega'],
+        ];
+        $diseno['bloques'][] = ['campo' => 'fecha_registro', 'etiqueta' => 'Fecha formal', 'formato' => 'iso'] + $catalogo['campo']['bloque'];
+        $diseno['bloques'][] = ['campo' => 'fecha_recepcion', 'etiqueta' => 'Recepción confirmada', 'formato' => 'hora', 'ocultar_vacio' => true] + $catalogo['campo']['bloque'];
+        $diseno['bloques'][] = ['campo' => 'valor_total', 'etiqueta' => 'Total acreditado', 'formato' => 'moneda', 'ocultar_vacio' => true] + $catalogo['campo']['bloque'];
+        $datos = ['base' => 0, 'diseno' => $diseno];
+        $this->postJson($editor.'/validar', $datos)->assertOk();
+        $this->assertDatabaseCount('documento_formatos', 0);
+
+        foreach ([
+            [4, 'columnas', [['campo' => 'Producto', 'formato' => 'original']]],
+            [7, 'campo', 'usuarios.password'], [7, 'formato', 'moneda'],
+            [7, 'etiqueta', '<script>const dato=1</script>'],
+            [6, 'firmas', ['campos' => ['dpi']] + $diseno['bloques'][6]['firmas']],
+            [6, 'firmas', ['campos' => ['firma']]],
+        ] as [$i, $campo, $valor]) {
+            $prueba = $datos;
+            $prueba['diseno']['bloques'][$i][$campo] = $valor;
+            $this->postJson($editor.'/validar', $prueba)->assertUnprocessable();
+        }
+        $this->postJson($editor.'/muestra', $datos + ['cantidad' => 100])->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $version = $this->postJson($editor.'/publicar', $datos + ['current_password' => 'password'])->assertOk()->json('version');
+        $this->get(route('sistema.documentos.version', ['asignacion', $version]))->assertOk()
+            ->assertSee('Artículo entregado')->assertSee('Costo acreditado')->assertSee('2.00')
+            ->assertSee('Q 55.00')->assertSee('Autorizó salida')->assertSee('Confirmó entrega')
+            ->assertSee('padding-top: 33pt')->assertSee(now()->format('Y-m-d'))->assertDontSee('>DPI<', false);
+
+        $this->actingAs($this->almacenista);
+        $this->crearSalida($this->datosSalida());
+        $grupo = EntregaInventario::sole()->id;
+        $this->get(route('operador.asignaciones.pdf', $grupo))->assertOk()->assertSee('Artículo entregado')
+            ->assertSee('1.00')->assertSee('Persona destinataria')->assertSee('Recepción confirmada')
+            ->assertDontSee('Total acreditado');
+    }
+
+    public function test_copiar_plantilla_a_borrador_conserva_origen_y_restaurar_crea_otra_version(): void
+    {
+        $admin = $this->editorAdmin();
+        $this->actingAs($admin);
+        $base = ['empresa' => 'Entidad QA', 'firma_1' => 'Entrega', 'firma_2' => 'Recibe',
+            'distribucion' => 'compacta', 'ancho_logo' => 64, 'current_password' => 'password'];
+        $publicar = route('sistema.documentos.publicar', 'asignacion');
+        $this->post($publicar, ['titulo' => 'Clásica anterior'] + $base)->assertSessionHasNoErrors();
+        $origin = DB::table('documento_formatos')->max('id');
+        $this->post($publicar, ['titulo' => 'Clásica vigente'] + $base)->assertSessionHasNoErrors();
+        $vigente = DB::table('documento_formatos')->max('id');
+        $ruta = route('sistema.documentos.copiar', ['asignacion', $origin]);
+        $this->actingAs($this->almacenista)->post($ruta)->assertForbidden();
+        $editor = route('sistema.documentos.editor', 'asignacion');
+        $this->actingAs($admin)->post($ruta)->assertRedirect($editor);
+        $this->get($editor)->assertViewHas('origen', (int) $origin)->assertSee('Clásica anterior');
+        $this->assertDatabaseCount('documento_formatos', 2);
+        $this->assertDatabaseCount('documento_versiones_emitidas', 0);
+
+        $datos = ['base' => $vigente, 'origen' => $origin, 'diseno' => app(DisenoDocumento::class)->inicial()];
+        $nueva = $this->postJson($editor.'/publicar', $datos + ['current_password' => 'password'])->assertOk()->json('version');
+        $servicio = app(FormatosDocumento::class);
+        $this->assertSame('Clásica anterior', $servicio->emitir('asignacion', 'copia')['titulo']);
+        $this->assertDatabaseHas('sistema_auditoria', ['accion' => 'copiar_plantilla_borrador', 'registro' => 'asignacion']);
+        $this->post(route('sistema.documentos.restaurar', ['asignacion', $vigente]), ['current_password' => 'password'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame('Clásica vigente', $servicio->emitir('asignacion', 'restaurada')['titulo']);
+        $this->assertSame('Clásica anterior', $servicio->emitir('asignacion', 'copia')['titulo']);
+        $this->assertDatabaseHas('documento_versiones_emitidas', ['registro' => 'copia', 'formato_id' => $nueva]);
+    }
+
     public function test_editor_separa_borradores_muestras_y_versiones_sin_modificar_hojas_anteriores(): void
     {
         $editor = route('sistema.documentos.editor', 'asignacion');

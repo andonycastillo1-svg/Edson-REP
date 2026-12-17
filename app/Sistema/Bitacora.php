@@ -27,6 +27,7 @@ class Bitacora
             'cambiar_vigencia' => 'Cambiar el estado de un registro',
             'configuracion_inicial' => 'Guardar configuración inicial',
             'guardar_borrador_asignacion' => 'Guardar borrador de asignación',
+            'copiar_plantilla_borrador' => 'Copiar plantilla al borrador personal',
             'guardar_borrador_documento' => 'Guardar borrador de documento',
             'crear_documento_personalizado' => 'Crear documento personalizado',
             'editar_documento_personalizado' => 'Editar documento personalizado',

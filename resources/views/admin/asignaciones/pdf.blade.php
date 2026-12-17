@@ -26,6 +26,12 @@
     ]);
 @endphp
 @include(isset($formato['visual']) ? 'documentos.visual' : 'documentos.hoja', [
+    'valoresTipados' => [
+        'fecha_recepcion' => in_array('recepcion', $visible, true) ? $entrega?->recibida_en?->toIso8601String() : null,
+        'valor_total' => array_key_exists('Valor histórico total', $datos) ? $total : null,
+    ],
+    'filasTipadas' => isset($formato['visual']) && $valor ? $asignaciones->map(fn ($fila) => ['Costo unitario' => $fila->costoAcreditado()]) : [],
+    'fechaTipada' => ($entrega?->salida_en ?? $primera->fecha)?->toIso8601String(),
     'tipoDocumento' => 'asignacion', 'fechaDocumento' => ($entrega?->salida_en ?? $primera->fecha)?->format('d/m/Y'),
     'referencia' => 'Asignación · '.$grupo,
     'firmantes' => [$asignadorNombre, $colaborador->nombre],

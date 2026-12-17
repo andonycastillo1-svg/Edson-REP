@@ -11,6 +11,8 @@
     ];
 @endphp
 @include(isset($formato['visual']) ? 'documentos.visual' : 'documentos.hoja', [
+    'valoresTipados' => ['fecha_recepcion' => in_array('recepcion', $formato['campos'], true) ? $operacion->aprobado_en?->toIso8601String() : null],
+    'fechaTipada' => $operacion->created_at?->toIso8601String(),
     'tipoDocumento' => 'traslado', 'fechaDocumento' => $operacion->created_at?->format('d/m/Y'),
     'referencia' => 'Solicitud #'.$operacion->id,
     'columnas' => ['Código', 'Producto', 'Cantidad'],

@@ -113,6 +113,13 @@
                             <td>{{ $version->id === $vigente->id ? 'Vigente' : 'Histórica' }}</td>
                             <td>
                                 <a class="ui-btn-secondary" href="{{ route('sistema.documentos.version', [$tipo, $version->id]) }}" target="_blank" rel="noopener">Vista previa</a>
+                                @if($documento['activo'] ?? true)
+                                    <form method="POST" class="inline-block" action="{{ route('sistema.documentos.copiar', [$tipo, $version->id]) }}"
+                                          data-confirmar="¿Copiar esta versión al editor? Se sustituirá tu borrador personal de este documento.">
+                                        @csrf
+                                        <button type="submit" class="ui-link">Copiar a borrador</button>
+                                    </form>
+                                @endif
                                 @if($version->id !== $vigente->id)
                                     <details class="mt-2" @if(old('restaurar_version') == $version->id && $errors->has('current_password')) open @endif>
                                         <summary class="cursor-pointer font-semibold">Restaurar esta versión</summary>
@@ -133,6 +140,11 @@
                 </tbody>
             </table>
         </div>
+        <form method="POST" action="{{ route('sistema.documentos.copiar', [$tipo, 0]) }}"
+              data-confirmar="¿Copiar el formato inicial? Se sustituirá tu borrador personal de este documento.">
+            @csrf
+            <button type="submit" class="ui-link">Copiar la plantilla clásica inicial a borrador</button>
+        </form>
         {{ $versiones->links() }}
     </x-sistema.panel>
     @endif

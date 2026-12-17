@@ -3,14 +3,25 @@
     @php
         $papel = $formato['papel'] ?? 'letter';
         [$nombrePapel, $anchoPapel, $altoPapel] = \App\Services\DisenoDocumento::PAPELES[$papel];
-        $valoresCampos = ['empresa' => $formato['empresa'], 'referencia' => $referencia] + $datos;
+        $camposDocumento = app(\App\Services\DatosDocumento::class)->etiquetas($tipo);
+        $valoresDocumento = ['empresa' => $formato['empresa'], 'referencia' => $referencia, 'fecha_registro' => $fechaTipada]
+            + $valoresTipados + $datos + $formato['identidad'];
+        $configDatos = [
+            'fuentes' => $fuentes, 'columnas' => $columnasEditor, 'etiquetas' => $camposDocumento,
+            'valores' => $valoresDocumento, 'filas' => $filas, 'columnasMuestra' => $columnas,
+            'firmantes' => $firmantes, 'puestos' => $puestosFirmantes ?? [], 'titulosFirma' => [$formato['firma_1'], $formato['firma_2']],
+            'fecha' => $fechaDocumento, 'moneda' => \App\Sistema\IdentidadEmpresa::simbolo($formato['moneda']),
+            'tipadosFila' => $filasTipadas, 'formatos' => \App\Services\DatosDocumento::FORMATOS,
+            'firmas' => \App\Services\DatosDocumento::FIRMA_INICIAL, 'camposFirma' => \App\Services\DatosDocumento::FIRMA_CAMPOS,
+            'tipo' => $tipo, 'personalizado' => $personalizado !== null,
+        ];
     @endphp
     @include('documentos.estilos-visual')
     <div class="editor-hoja" data-editor-documento
-         data-config="{{ json_encode(compact('catalogo', 'base', 'inicial', 'borrador'), JSON_THROW_ON_ERROR) }}"
+         data-config="{{ json_encode(compact('catalogo', 'base', 'origen', 'inicial', 'borrador'), JSON_THROW_ON_ERROR) }}"
          data-pie="{{ $formato['pie'] }}" data-url="{{ route('sistema.documentos.editor', $tipo) }}"
          data-revision="{{ $personalizado['revision'] ?? '' }}" data-papel="{{ json_encode([$anchoPapel, $altoPapel]) }}"
-         data-campos="{{ json_encode($valoresCampos, JSON_THROW_ON_ERROR) }}">
+         data-campos="{{ json_encode($configDatos, JSON_THROW_ON_ERROR) }}">
         <div class="ev-cabecera">
             <div>
                 <a class="ui-link text-sm" href="{{ route('sistema.documentos') }}">‹ Plantillas de documentos</a>
@@ -26,6 +37,9 @@
             <span data-estado role="status" aria-live="polite">Cargando el editor…</span>
             <a class="ui-link" href="{{ $personalizado ? route('sistema.documentos.personalizados.editar', $tipo) : route('sistema.documentos', ['tipo' => $tipo]) }}">{{ $personalizado ? 'Datos del documento e historial' : 'Plantilla clásica e historial' }}</a>
         </div>
+        @if($origen !== null)
+            <p class="ev-borrador">Editas una copia de {{ $origen === 0 ? 'la plantilla clásica inicial' : 'la versión #'.$origen }}.</p>
+        @endif
         <div class="ev-borrador" data-anterior hidden>
             Hay un borrador de una versión anterior.
             <button type="button" class="ui-link" data-accion="recuperar">Recuperar sobre la versión vigente</button>
@@ -46,18 +60,17 @@
                     <label>Márgenes <output data-margen-valor></output>
                         <input data-margen type="range" min="18" max="60" aria-label="Márgenes en puntos">
                     </label>
-                    @unless($personalizado)
-                    <label>Productos de muestra
+                    <label>Escenario PDF
                         <select data-cantidad class="ui-input">
-                            <option value="2">2 productos</option>
-                            <option value="25">25 productos</option>
-                            <option value="100">100 productos</option>
+                            <option value="1">Caso breve · 1 fila</option>
+                            <option value="25">Varias filas · 25</option>
+                            <option value="100">Varias páginas · 100 filas</option>
+                            <option value="vacios">Con datos vacíos</option>
                         </select>
                     </label>
-                    <p>La cantidad se aplica al PDF de prueba.</p>
-                    @endunless
+                    <p>La cantidad se aplica a las tablas dinámicas en el PDF de prueba.</p>
                 </div>
-                <button type="button" class="ui-link" data-accion="reiniciar">Volver al diseño vigente</button>
+                <button type="button" class="ui-link" data-accion="reiniciar">Restablecer diseño de partida</button>
             </aside>
             <section class="ev-centro" aria-label="Hoja de edición">
                 <div class="ev-regla">
@@ -88,11 +101,7 @@
                     <textarea rows="4" maxlength="1500" class="ui-input" data-prop="textoTabla"></textarea>
                     <small>La primera línea contiene los títulos. Usa | para separar columnas y una línea por fila.</small>
                 </label>
-                <label data-editar-campo>Campo dinámico
-                    <select class="ui-input" data-prop="campo">
-                        @foreach($camposDinamicos as $clave => $nombre)<option value="{{ $clave }}">{{ $nombre }}</option>@endforeach
-                    </select>
-                </label>
+                @include('sistema.propiedades-documento')
                 <label data-editar-imagen>Imagen
                     <input class="ui-input" type="file" data-imagen accept="image/png,image/jpeg">
                     <small>PNG o JPEG. La imagen se ajusta al ancho del bloque.</small>
@@ -130,7 +139,7 @@
         <dialog data-publicar class="ev-dialogo" aria-label="Publicar versión">
             <form method="dialog" class="space-y-4">
                 <h2>Publicar versión</h2>
-                <p>El diseño se aplicará a las próximas emisiones de este documento.</p>
+                <p>La validación del diseño está completa. El diseño se aplicará a las próximas emisiones.</p>
                 <x-sistema.confirmacion />
                 <p role="alert" data-error></p>
                 <div class="ev-botones">
