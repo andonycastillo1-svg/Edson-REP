@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\Cell\Cell;
 use PhpOffice\PhpSpreadsheet\Cell\DefaultValueBinder;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use Tests\Support\RefreshDatabase;
 use Tests\TestCase;
 
@@ -30,15 +31,17 @@ class InventarioGeneralTest extends TestCase
     public function test_una_cuenta_sin_bodega_consulta_todas_las_existencias_y_exporta_los_mismos_resultados(): void
     {
         $central = Bodega::create(['nombre' => 'Central QA', 'tipo' => 'Principal']);
-        $coc = Bodega::create(['nombre' => 'COC QA', 'tipo' => 'Regional']);
-        $noc = Bodega::create(['nombre' => 'NOC QA', 'tipo' => 'Regional']);
+        $coc = Bodega::create(['nombre' => 'Costa QA', 'tipo' => 'Regional']);
+        $noc = Bodega::create(['nombre' => 'Norte QA', 'tipo' => 'Regional']);
         $vacia = Bodega::create(['nombre' => 'Bodega vacía QA', 'tipo' => 'Regional']);
         Producto::create(['codigo' => 'FTG-0', 'nombre' => 'Alicate']);
         Producto::create(['codigo' => 'FTG-X', 'nombre' => 'Alicate reforzado']);
+        Producto::create(['codigo' => 'FTG-Z', 'nombre' => 'Alicate sin saldo']);
         foreach ([
             [$central, 'FTG-0', 'nuevo', 15], [$central, 'FTG-0', 'usado', 3], [$central, 'FTG-0', 'danado', 10],
             [$coc, 'FTG-0', 'nuevo', 5], [$coc, 'FTG-0', 'usado', 2], [$noc, 'FTG-0', 'nuevo', 8],
             [$coc, 'FTG-X', 'nuevo', 4], [$vacia, 'FTG-0', 'baja', 1],
+            [$central, 'FTG-Z', 'nuevo', 0], [$central, 'FTG-Z', 'danado', 7],
         ] as [$bodega, $codigo, $tipo, $cantidad]) {
             $this->existencia($bodega, $codigo, $tipo, $cantidad);
         }
@@ -49,40 +52,48 @@ class InventarioGeneralTest extends TestCase
         $this->actingAs($usuario->fresh());
 
         $filtros = ['producto_codigo' => 'FTG-0', 'orden' => 'total', 'direccion' => 'desc'];
-        $esperadas = [
-            ['FTG-0', 'Alicate', 'Central QA', 15, 3, 18],
-            ['FTG-0', 'Alicate', 'NOC QA', 8, 0, 8],
-            ['FTG-0', 'Alicate', 'COC QA', 5, 2, 7],
-        ];
-
-        $this->get(route('inventario-general.index', $filtros))
+        $respuesta = $this->get(route('inventario-general.index', $filtros))
             ->assertOk()->assertSee('Bodega vacía QA')->assertSee('Quitar filtro de producto')
-            ->assertViewHas('existencias', fn ($resultados) => $resultados->total() === 3
-                && $resultados->getCollection()->map(fn ($fila) => [
-                    $fila->codigo, $fila->producto, $fila->bodega, (int) $fila->nuevos, (int) $fila->usados, (int) $fila->total,
-                ])->all() === $esperadas);
+            ->assertSeeText('Nuevos 0')->assertSeeText('Usados 0');
+        $registros = $respuesta->viewData('existencias');
+        $this->assertSame(1, $registros->total());
+        $fila = $registros->first();
+        $this->assertSame(['FTG-0', 'Alicate', 28, 5, 33], [$fila->codigo, $fila->producto, $fila->nuevos, $fila->usados, $fila->total]);
+        $saldoCentral = $fila->bodegas[$central->id];
+        $this->assertSame([15, 3, 18], [$saldoCentral->nuevos, $saldoCentral->usados, $saldoCentral->total]);
         $this->get(route('inventario-general.index', ['q' => 'reforzado', 'bodega' => $coc->id]))
             ->assertOk()->assertSee(route('inventario-general.index', ['producto_codigo' => 'FTG-X', 'orden' => 'bodega']))
+            ->assertViewHas('bodegasVisibles', fn ($visibles) => $visibles->modelKeys() === [$coc->id])
             ->assertViewHas('existencias', fn ($resultados) => $resultados->total() === 1 && $resultados->first()->codigo === 'FTG-X');
         $this->get(route('inventario-general.index', ['q' => '0']))
-            ->assertOk()->assertViewHas('existencias', fn ($resultados) => $resultados->total() === 3);
+            ->assertOk()->assertViewHas('existencias', fn ($resultados) => $resultados->total() === 1);
+        $this->get(route('inventario-general.index', ['orden' => 'bodega_'.$coc->id]))
+            ->assertOk()->assertViewHas('existencias', fn ($resultados) => $resultados->pluck('codigo')->all() === ['FTG-X', 'FTG-0']);
         $this->get(route('inventario-general.index', ['bodega' => $vacia->id]))
-            ->assertOk()->assertViewHas('existencias', fn ($resultados) => $resultados->isEmpty());
+            ->assertOk()->assertViewHas('existencias', fn ($resultados) => $resultados->isEmpty())
+            ->assertViewHas('totales', fn ($totales) => [$totales->nuevos, $totales->usados, $totales->total] === [0, 0, 0]);
         $this->getJson(route('inventario-general.index', ['bodega' => 9999]))->assertUnprocessable()
             ->assertJsonValidationErrors('bodega');
 
-        $excel = $this->get(route('inventario-general.exportar', $filtros))->assertDownload('inventario-general.xlsx');
-        $archivo = $excel->baseResponse->getFile()->getPathname();
-        $binder = Cell::getValueBinder();
-        try {
-            Cell::setValueBinder(new DefaultValueBinder);
-            $libro = IOFactory::load($archivo);
-            $this->assertSame($esperadas, $libro->getActiveSheet()->rangeToArray('A8:F10', formatData: false));
-            $this->assertSame(10, $libro->getActiveSheet()->getHighestDataRow());
-        } finally {
-            Cell::setValueBinder($binder);
-            unlink($archivo);
-        }
+        $hoja = $this->leerExcel($filtros)->getActiveSheet();
+        $this->assertSame('Bodega vacía QA', $hoja->getCell('C7')->getValue());
+        $this->assertSame('Central QA', $hoja->getCell('E7')->getValue());
+        $this->assertArrayHasKey('E7:F7', $hoja->getMergeCells());
+        $this->assertSame([
+            ['Código', 'Producto', 'Nuevos', 'Usados', 'Nuevos', 'Usados', 'Nuevos', 'Usados', 'Nuevos', 'Usados', 'Total nuevos', 'Total usados', 'Total disponible'],
+            ['FTG-0', 'Alicate', 0, 0, 15, 3, 5, 2, 8, 0, 28, 5, 33],
+        ], $hoja->rangeToArray('A8:M9', formatData: false));
+        $this->assertSame('A8:M9', $hoja->getAutoFilter()->getRange());
+        $this->assertSame('Totales generales', $hoja->getCell('A11')->getValue());
+        $this->assertSame([[28, 5, 33]], $hoja->rangeToArray('K11:M11', formatData: false));
+
+        $hojaFiltrada = $this->leerExcel(['bodega' => $coc->id, 'orden' => 'nuevos'])->getActiveSheet();
+        $this->assertSame('Costa QA', $hojaFiltrada->getCell('C7')->getValue());
+        $this->assertSame([
+            ['FTG-X', 'Alicate reforzado', 4, 0, 4, 0, 4],
+            ['FTG-0', 'Alicate', 5, 2, 5, 2, 7],
+        ], $hojaFiltrada->rangeToArray('A9:G10', formatData: false));
+        $this->assertSame([[9, 2, 11]], $hojaFiltrada->rangeToArray('E12:G12', formatData: false));
 
         $this->assertSame($antes, DB::table('inventarios')->orderBy('id')->get()->toJson());
     }
@@ -129,23 +140,53 @@ class InventarioGeneralTest extends TestCase
     public function test_la_paginacion_conserva_busqueda_bodega_y_orden(): void
     {
         $bodega = Bodega::create(['nombre' => 'Principal QA', 'tipo' => 'Principal']);
+        $regional = Bodega::create(['nombre' => 'Regional QA', 'tipo' => 'Regional']);
         foreach (range(1, 26) as $numero) {
             $codigo = sprintf('QA-%02d', $numero);
             Producto::create(['codigo' => $codigo, 'nombre' => 'Pieza '.$codigo]);
             $this->existencia($bodega, $codigo, 'nuevo', $numero);
         }
+        $this->existencia($regional, 'QA-26', 'usado', 2);
         $usuario = User::factory()->create(['role_id' => 3]);
         $this->permisos($usuario, ['inventario_general.consultar' => true]);
         $filtros = ['q' => 'Pieza', 'bodega' => $bodega->id, 'orden' => 'total', 'direccion' => 'desc'];
 
-        $respuesta = $this->actingAs($usuario->fresh())->get(route('inventario-general.index', $filtros))->assertOk();
+        $this->actingAs($usuario->fresh());
+        DB::enableQueryLog();
+        try {
+            $this->get(route('inventario-general.index'))->assertOk()
+                ->assertViewHas('existencias', fn ($primera) => $primera->total() === 26 && $primera->count() === 25);
+            $consultasStock = collect(DB::getQueryLog())->filter(fn ($consulta) => str_contains($consulta['query'], 'inventarios'));
+            $this->assertCount(3, $consultasStock);
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+        $respuesta = $this->get(route('inventario-general.index', $filtros))->assertOk();
         $registros = $respuesta->viewData('existencias');
         $this->assertSame(26, $registros->total());
         $this->assertSame(25, $registros->count());
         $this->assertSame('QA-26', $registros->first()->codigo);
         $this->get($registros->nextPageUrl())->assertOk()
             ->assertViewHas('existencias', fn ($segunda) => $segunda->count() === 1 && $segunda->first()->codigo === 'QA-01')
+            ->assertViewHas('totales', fn ($totales) => [$totales->nuevos, $totales->usados, $totales->total] === [351, 0, 351])
             ->assertViewHas('filtros', fn ($activos) => $activos['q'] === 'Pieza' && (int) $activos['bodega'] === $bodega->id);
+    }
+
+    private function leerExcel(array $filtros): Spreadsheet
+    {
+        $excel = $this->get(route('inventario-general.exportar', $filtros))->assertDownload('inventario-general.xlsx');
+        $archivo = $excel->baseResponse->getFile()->getPathname();
+        $binder = Cell::getValueBinder();
+
+        try {
+            Cell::setValueBinder(new DefaultValueBinder);
+
+            return IOFactory::load($archivo);
+        } finally {
+            Cell::setValueBinder($binder);
+            unlink($archivo);
+        }
     }
 
     private function existencia(Bodega $bodega, string $codigo, string $tipo, int $cantidad): void
