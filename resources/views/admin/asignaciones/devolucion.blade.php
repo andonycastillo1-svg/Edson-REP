@@ -31,7 +31,7 @@
                                   aria-describedby="detalle-{{ $fila->id }} @if($errors->has('articulos.'.$fila->id) || $errors->has('articulos.'.$fila->id.'.*')) error-{{ $fila->id }} @endif">
                             <legend class="font-semibold text-ink">{{ $fila->producto?->nombre ?? $fila->producto_codigo }}</legend>
                             <div class="text-sm" id="detalle-{{ $fila->id }}">
-                                <p>{{ $fila->producto_codigo }} · {{ $fila->bodega?->nombre ?? '—' }}</p>
+                                <p>{{ $fila->producto_codigo }} · {{ $fila->bodega?->etiqueta ?? '—' }}</p>
                                 <p>Asignación #{{ $fila->id }} · {{ ($fila->entrega?->salida_en ?? $fila->fecha)?->format('d/m/Y') ?? 'Fecha sin registrar' }}</p>
                                 <p class="font-semibold">{{ $fila->cantidad_asignada }} bajo custodia</p>
                                 <p role="status" data-resultado></p>

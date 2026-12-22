@@ -20,7 +20,7 @@
         <x-ui.estado :variante="$registro->estado === 'pendiente' ? 'pendiente' : 'exito'">{{ $estados[$registro->estado] }}</x-ui.estado>
         <dl class="flujo-dato mt-3">
             <div><dt>Puesto</dt><dd>{{ $registro->colaborador->puesto ?? '—' }}</dd></div>
-            <div><dt>Región y bodega</dt><dd>{{ $registro->region->nombre }} · {{ $registro->bodega->nombre }}</dd></div>
+            <div><dt>Región y bodega</dt><dd>{{ $registro->region->nombre }} · {{ $registro->bodega->etiqueta }}</dd></div>
             <div><dt>Motivo de baja</dt><dd>{{ \App\Models\BajaPersonal::MOTIVOS[$registro->motivo] ?? 'Sin registrar' }}</dd></div>
             <div><dt>Recibió</dt><dd>{{ $registro->receptor->name }} · {{ $registro->recibido_en->format('d/m/Y H:i') }}</dd></div>
             @if($registro->verificado_en)
@@ -57,7 +57,7 @@
                 <tbody>
                     @foreach($registro->lineas as $fila)
                         <tr>
-                            <th scope="row">{{ $fila->custodia['producto'] }}<span class="block text-sm font-normal">{{ $fila->custodia['codigo'] }} · {{ $fila->custodia['bodega'] }}</span></th>
+                            <th scope="row">{{ $fila->custodia['producto'] }}<span class="block text-sm font-normal">{{ $fila->custodia['codigo'] }} · {{ $fila->bodega_etiqueta }}</span></th>
                             <td>{{ $fila->cantidad }}</td>
                             @foreach([$fila->recepcion, $fila->verificacion] as $clasificacion)
                                 <td>

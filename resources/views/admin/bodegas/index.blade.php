@@ -58,8 +58,8 @@
                 <div class="flex items-start gap-3">
                     <span class="ui-module-icon"><x-ui.icono nombre="bodega" /></span>
                     <div class="min-w-0">
-                        <h2 class="break-words text-lg font-semibold">{{ $bodega->nombre ?? ('Bodega #'.$bodega->id) }}</h2>
-                        <p class="mt-1 break-words text-sm">{{ $bodega->ubicacion ?: 'Sin ubicación registrada' }} · ID {{ $bodega->id }}</p>
+                        <h2 class="break-words text-lg font-semibold">{{ $bodega->etiqueta ?? ('Bodega #'.$bodega->id) }}</h2>
+                        <p class="mt-1 break-words text-sm">@if(blank($bodega->ubicacion))Sin ubicación registrada · @endif ID {{ $bodega->id }}</p>
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2">

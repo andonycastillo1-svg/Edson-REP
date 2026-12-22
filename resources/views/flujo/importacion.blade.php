@@ -56,7 +56,7 @@
         <x-sistema.panel>
             <div class="flujo-cabecera-panel">
                 <h2 class="text-lg font-bold">{{ $errores ? 'Cambios necesarios' : 'Archivo listo para importar' }}</h2>
-                <span class="ui-badge ui-badge-info">Salida de {{ $bodega->nombre }}</span>
+                <span class="ui-badge ui-badge-info">Salida de {{ $bodega->etiqueta }}</span>
             </div>
             @if($errores)
                 <p class="ui-alert-error" role="alert">Corrige el Excel y cárgalo de nuevo. El archivo se importa completo cuando todas las filas son válidas.</p>

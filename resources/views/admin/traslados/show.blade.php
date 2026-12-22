@@ -21,8 +21,8 @@
     <x-sistema.panel titulo="Datos de la solicitud">
         <dl class="flujo-dato">
             <div><dt>Estado</dt><dd>@include('admin.traslados.estado', ['estadoTraslado' => $operacion->estado])</dd></div>
-            <div><dt>Origen</dt><dd>{{ $operacion->bodegaOrigen?->nombre ?? '—' }}</dd></div>
-            <div><dt>Destino</dt><dd>{{ $operacion->bodegaDestino?->nombre ?? '—' }}</dd></div>
+            <div><dt>Origen</dt><dd>{{ $operacion->bodegaOrigen?->etiqueta ?? '—' }}</dd></div>
+            <div><dt>Destino</dt><dd>{{ $operacion->bodegaDestino?->etiqueta ?? '—' }}</dd></div>
             <div><dt>Solicitó</dt><dd>{{ $operacion->creador?->name ?? '—' }}</dd></div>
         </dl>
         @if($operacion->observacion)

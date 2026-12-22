@@ -80,7 +80,7 @@ class InventarioController extends Controller
             fn (NotificacionService $service) => $service->notificarMovimientoInventario(
                 $bodega,
                 $request->user(),
-                'Se registró una entrada manual de ' . $data['cantidad'] . ' unidad(es) en ' . $bodega->nombre . '.'
+                'Se registró una entrada manual de ' . $data['cantidad'] . ' unidad(es) en ' . $bodega->etiqueta . '.'
             )
         );
 

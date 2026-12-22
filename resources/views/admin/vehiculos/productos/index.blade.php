@@ -578,7 +578,7 @@
                                     data-producto="{{ $inv->producto_codigo }}"
                                     @selected(old('bodega_id') == $inv->bodega_id)
                                 >
-                                    {{ optional($inv->bodega)->nombre ?? ('Bodega #' . $inv->bodega_id) }} — Stock: {{ $inv->cantidad }}
+                                    {{ optional($inv->bodega)->etiqueta ?? ('Bodega #' . $inv->bodega_id) }} — Stock: {{ $inv->cantidad }}
                                 </option>
                             @endforeach
                         </select>
@@ -741,7 +741,7 @@
                                 <div class="vp-detail-box">
                                     <div class="vp-detail-label">Bodega origen</div>
                                     <div class="vp-detail-value">
-                                        {{ optional($a->bodega)->nombre ?? ('Bodega #' . $a->bodega_id) }}
+                                        {{ optional($a->bodega)->etiqueta ?? ('Bodega #' . $a->bodega_id) }}
                                     </div>
                                 </div>
 

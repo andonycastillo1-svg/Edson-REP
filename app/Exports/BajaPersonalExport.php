@@ -16,7 +16,7 @@ class BajaPersonalExport implements WithMultipleSheets
         $baja = $this->baja;
         $resumen = [
             ['Código', $baja->colaborador_codigo], ['Colaborador', $baja->colaborador->nombre],
-            ['Puesto', $baja->colaborador->puesto], ['Región', $baja->region->nombre], ['Bodega receptora', $baja->bodega->nombre],
+            ['Puesto', $baja->colaborador->puesto], ['Región', $baja->region->nombre], ['Bodega receptora', $baja->bodega->etiqueta],
             ['Motivo', BajaPersonal::MOTIVOS[$baja->motivo] ?? 'Sin registrar'],
             ['Recepción', $baja->recibido_en->format('d/m/Y H:i')], ['Registró', $baja->receptor->name],
             ['Verificación', $baja->verificado_en->format('d/m/Y H:i')], ['Verificó', $baja->verificador->name],
@@ -26,7 +26,7 @@ class BajaPersonalExport implements WithMultipleSheets
         ];
         $claves = array_keys(DevolverCustodiaCompleta::CONDICIONES);
         $detalle = $baja->lineas->map(fn ($fila) => [
-            $fila->custodia['codigo'], $fila->custodia['producto'], $fila->custodia['bodega'], $fila->cantidad,
+            $fila->custodia['codigo'], $fila->custodia['producto'], $fila->bodega_etiqueta, $fila->cantidad,
             ...array_map(fn ($clave) => $fila->recepcion[$clave], $claves),
             ...array_map(fn ($clave) => $fila->verificacion[$clave], $claves),
             $fila->custodia['costo'] === null ? null : (float) $fila->custodia['costo'],

@@ -41,7 +41,7 @@ class ExportacionesOperativas
                 foreach ($existencias as $stock) {
                     $tieneExistencias = true;
                     $disponibles = in_array($stock->stock_tipo, ['nuevo', 'usado'], true) ? (int) $stock->cantidad : 0;
-                    yield [...$valores, $stock->bodega?->nombre, $stock->stock_tipo, (int) $stock->cantidad,
+                    yield [...$valores, $stock->bodega?->etiqueta, $stock->stock_tipo, (int) $stock->cantidad,
                         $disponibles, $disponibles > 0 ? 'Disponible' : 'Sin unidades disponibles'];
                 }
                 if (!$tieneExistencias) {
@@ -57,7 +57,7 @@ class ExportacionesOperativas
     {
         $filas = $consulta->with('regionesCoordinadas', 'regionesOperativas', 'coordinador')->orderBy('id')->lazy(200)->map(fn ($usuario) => [
             $usuario->name, $usuario->email, $usuario->role?->nombre, $usuario->acceso_activo ? 'Activo' : 'Inactivo',
-            $usuario->regionesCoordinadas->concat($usuario->regionesOperativas)->pluck('nombre')->sort()->implode(', '), $usuario->bodega?->nombre,
+            $usuario->regionesCoordinadas->concat($usuario->regionesOperativas)->pluck('nombre')->sort()->implode(', '), $usuario->bodega?->etiqueta,
             $usuario->coordinador?->name, $usuario->supervisoresAsignados->pluck('name')->sort()->implode(', '),
             $usuario->almacenistasAsignados->pluck('name')->sort()->implode(', '),
         ]);
@@ -84,12 +84,12 @@ class ExportacionesOperativas
                 $tieneFilas = false;
                 foreach ($inventario as $stock) {
                     $tieneFilas = true;
-                    yield [$bodega->nombre, $bodega->tipo, $stock->producto_codigo, $stock->producto?->nombre,
+                    yield [$bodega->etiqueta, $bodega->tipo, $stock->producto_codigo, $stock->producto?->nombre,
                         $stock->producto?->categoria, $stock->stock_tipo, (int) $stock->cantidad,
                         in_array($stock->stock_tipo, ['nuevo', 'usado'], true) ? (int) $stock->cantidad : 0, $stock->updated_at];
                 }
                 if (!$tieneFilas) {
-                    yield [$bodega->nombre, $bodega->tipo];
+                    yield [$bodega->etiqueta, $bodega->tipo];
                 }
             }
         })();
@@ -132,7 +132,7 @@ class ExportacionesOperativas
         $filas = $consulta->setEagerLoads([])->with('colaborador', 'producto', 'bodega', 'user', 'entrega', 'movimientoInicial', 'requerimiento.participante', 'lote', 'periodos.existencia')
             ->orderByDesc('id')->lazy(250)->map(fn ($fila) => [
                 $fila->colaborador_codigo, $fila->colaborador?->nombre, $fila->producto_codigo, $fila->producto?->nombre,
-                $fila->bodega?->nombre, (int) ($fila->movimientoInicial?->cantidad ?? $fila->cantidad_asignada),
+                $fila->bodega?->etiqueta, (int) ($fila->movimientoInicial?->cantidad ?? $fila->cantidad_asignada),
                 (int) $fila->cantidad_asignada, $fila->fecha, $fila->custodia_etiqueta, $fila->user?->name,
                 $fila->requerimiento_id, $fila->requerimiento?->participante?->consolidado_id, $fila->medio_solicitud,
                 $fila->vidaEtiqueta(), $fila->fecha_vencimiento,
@@ -166,7 +166,7 @@ class ExportacionesOperativas
     {
         $filas = $consulta->with('detalles.producto')->orderByDesc('id')->lazy(150)->flatMap(fn ($fila) =>
             ($fila->detalles->isEmpty() ? collect([null]) : $fila->detalles)->map(fn ($detalle) => [
-                $fila->id, $fila->bodegaOrigen?->nombre, $fila->bodegaDestino?->nombre,
+                $fila->id, $fila->bodegaOrigen?->etiqueta, $fila->bodegaDestino?->etiqueta,
                 $detalle?->producto_codigo, $detalle?->producto?->nombre, $detalle ? (int) $detalle->cantidad : null,
                 $fila->created_at, $fila->estado, $fila->creador?->name,
             ])->all());

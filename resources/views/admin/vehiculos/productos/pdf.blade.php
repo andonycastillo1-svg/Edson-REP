@@ -74,7 +74,7 @@
             <h2>Documento</h2>
             <div class="row"><div class="label">Fecha:</div><div class="value">{{ optional($fechaDocumento)->format('d/m/Y H:i') ?? '—' }}</div></div>
             <div class="row"><div class="label">Usuario genera:</div><div class="value">{{ optional($usuarioDocumento)->name ?? optional(auth()->user())->name ?? '—' }}</div></div>
-            <div class="row"><div class="label">Bodega:</div><div class="value">{{ optional($asignacion->bodega)->nombre ?? ('Bodega #' . $asignacion->bodega_id) }}</div></div>
+            <div class="row"><div class="label">Bodega:</div><div class="value">{{ optional($asignacion->bodega)->etiqueta ?? ('Bodega #' . $asignacion->bodega_id) }}</div></div>
         </div>
 
         <div class="box">

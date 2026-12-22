@@ -31,7 +31,7 @@
                 <select name="{{ $nombre }}" class="ui-select mt-1">
                     <option value="">Todas las bodegas</option>
                     @foreach($bodegas as $bodega)
-                        <option value="{{ $bodega->id }}" @selected((string) $valor === (string) $bodega->id)>{{ $bodega->nombre }}</option>
+                        <option value="{{ $bodega->id }}" @selected((string) $valor === (string) $bodega->id)>{{ $bodega->etiqueta }}</option>
                     @endforeach
                 </select>
             </label>
@@ -58,7 +58,7 @@
                         <tr>
                             <td class="whitespace-nowrap">#{{ $op->id }}</td>
                             <td>@include('admin.traslados.estado', ['estadoTraslado' => $op->estado])</td>
-                            <td>{{ $op->bodegaOrigen?->nombre ?? '—' }} → {{ $op->bodegaDestino?->nombre ?? '—' }}</td>
+                            <td>{{ $op->bodegaOrigen?->etiqueta ?? '—' }} → {{ $op->bodegaDestino?->etiqueta ?? '—' }}</td>
                             <td>
                                 <time class="whitespace-nowrap" datetime="{{ $op->created_at->toIso8601String() }}">{{ $op->created_at->format('d/m/Y H:i') }}</time>
                                 <p class="mt-1 text-sm">{{ $op->creador?->name ?? '—' }}</p>

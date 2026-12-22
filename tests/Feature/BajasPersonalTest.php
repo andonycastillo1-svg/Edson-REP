@@ -62,6 +62,8 @@ class BajasPersonalTest extends TestCase
 
     public function test_recepcion_preserva_custodia_y_verificacion_distribuye_saldo_e_incide_una_sola_vez(): void
     {
+        $this->central->update(['nombre' => 'COCI', 'ubicacion' => 'Salcajá']);
+        $this->destino->update(['nombre' => 'COCI', 'ubicacion' => 'San Marcos']);
         config(['inventario.seguimiento_unidades' => true]);
         $persona = $this->persona('QA-001');
         $this->entregar($persona, ['CASCO' => 100, 'GUANTE' => 120, 'LENTE' => null]);
@@ -69,7 +71,8 @@ class BajasPersonalTest extends TestCase
         $original = $asignaciones->mapWithKeys(fn ($fila) => [$fila->id => $this->condicion('buen_estado')])->all();
         $ruta = route('bajas.store', $persona);
         $datos = $this->datos($original);
-        $this->actingAs($this->supervisor->fresh())->get(route('bajas.create', $persona))->assertOk()->assertSee('CASCO');
+        $this->actingAs($this->supervisor->fresh())->get(route('bajas.create', $persona))->assertOk()->assertSee('CASCO')
+            ->assertSeeText('COCI - Salcajá')->assertSeeText('COCI - San Marcos');
         $this->postJson($ruta, array_replace($datos, ['bodega_id' => $this->central->id]))->assertForbidden();
         $this->postJson($ruta, array_replace($datos, ['articulos' => []]))->assertUnprocessable();
         $this->post($ruta, $datos + ['evidencia' => UploadedFile::fake()->create('evidencia.pdf', 2, 'application/pdf')])
@@ -79,6 +82,7 @@ class BajasPersonalTest extends TestCase
         $show = route('bajas.show', $baja);
         $verificar = route('bajas.verificar', $baja);
         $this->assertSame('pendiente', $baja->estado);
+        $this->assertSame(['COCI'], $baja->lineas->pluck('custodia.bodega')->unique()->values()->all());
         $this->assertSame(3, $persona->asignaciones()->custodiaAbierta()->count());
         $this->assertDatabaseCount('asignacion_movimientos', 3);
         $this->assertDatabaseMissing('inventarios', ['bodega_id' => $this->destino->id]);
@@ -137,6 +141,7 @@ class BajasPersonalTest extends TestCase
         try {
             $libro = IOFactory::load($archivo);
             $this->assertSame(['Resumen', 'Productos', 'Incidencias', 'Actuaciones'], $libro->getSheetNames());
+            $this->assertSame('COCI - Salcajá', $libro->getSheetByName('Productos')->getCell('C8')->getValue());
             $this->assertStringContainsString('No calculable', $libro->getSheetByName('Incidencias')->getCell('L9')->getValue());
             $this->assertSame('Se finaliza la evaluación.', $libro->getSheetByName('Actuaciones')->getCell('D9')->getValue());
         } finally {

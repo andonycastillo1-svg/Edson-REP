@@ -63,7 +63,7 @@
                 @php($segundos = $vigencias[$fila->id])
                 <li class="flex flex-wrap justify-between gap-2 py-3">
                     <div><strong>{{ $fila->producto?->nombre ?? $fila->producto_codigo }}</strong> · {{ $fila->producto_codigo }}
-                        <p class="text-sm text-slate-600">{{ $fila->bodega?->nombre ?? 'Bodega sin identificar' }}
+                        <p class="text-sm text-slate-600">{{ $fila->bodega?->etiqueta ?? 'Bodega sin identificar' }}
                             @if(in_array($fila->stock_tipo, ['nuevo', 'usado'], true))
                                 · {{ $fila->stock_tipo === 'usado' ? 'Inventario usado' : 'Inventario nuevo' }}
                             @endif

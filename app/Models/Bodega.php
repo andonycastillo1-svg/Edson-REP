@@ -21,6 +21,23 @@ class Bodega extends Model
         'tipo',
     ];
 
+    public function getEtiquetaAttribute(): ?string
+    {
+        return self::formatearEtiqueta($this->nombre, $this->ubicacion);
+    }
+
+    public static function formatearEtiqueta(?string $nombre, ?string $ubicacion): ?string
+    {
+        if ($nombre === null) {
+            return null;
+        }
+
+        $nombre = trim($nombre);
+        $ubicacion = trim($ubicacion ?? '');
+
+        return $ubicacion === '' ? $nombre : $nombre.' - '.$ubicacion;
+    }
+
     public function inventarios()
     {
         return $this->hasMany(Inventario::class, 'bodega_id');

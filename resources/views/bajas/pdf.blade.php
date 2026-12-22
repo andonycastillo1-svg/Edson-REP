@@ -3,7 +3,7 @@
     $actuaciones = $registro->actuaciones->map(fn ($fila) => $fila->created_at->format('d/m/Y H:i').' · '.$fila->usuario->name.' · '.$fila->nota)->implode("\n");
     $datos = [
         'Colaborador' => $registro->colaborador->nombre, 'Código' => $registro->colaborador_codigo,
-        'Puesto' => $registro->colaborador->puesto, 'Región' => $registro->region->nombre, 'Bodega' => $registro->bodega->nombre,
+        'Puesto' => $registro->colaborador->puesto, 'Región' => $registro->region->nombre, 'Bodega' => $registro->bodega->etiqueta,
         'Motivo de baja' => \App\Models\BajaPersonal::MOTIVOS[$registro->motivo] ?? 'Sin registrar',
         'Recibió' => $registro->receptor->name.' · '.$registro->recibido_en->format('d/m/Y H:i'),
         'Verificó' => $registro->verificador->name.' · '.$registro->verificado_en->format('d/m/Y H:i'),

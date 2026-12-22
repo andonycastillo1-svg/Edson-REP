@@ -7,7 +7,7 @@
         <h1 class="ui-page-title ">{{ $incidencia->motivo_etiqueta }} · {{ $incidencia->asignacion->producto?->nombre ?? $incidencia->asignacion->producto_codigo }}</h1>
         <dl class="my-4 grid gap-3 sm:grid-cols-2">
             <div><dt class="font-bold">Colaborador</dt><dd>{{ $incidencia->asignacion->colaborador?->nombre }}</dd></div>
-            <div><dt class="font-bold">Bodega de salida</dt><dd>{{ $incidencia->asignacion->bodega?->nombre }}</dd></div>
+            <div><dt class="font-bold">Bodega de salida</dt><dd>{{ $incidencia->asignacion->bodega?->etiqueta }}</dd></div>
             <div><dt class="font-bold">Cantidad</dt><dd>{{ $incidencia->cantidad }}</dd></div>
             <div><dt class="font-bold">Fecha del hecho</dt><dd>{{ $incidencia->ocurrio_en?->format('d/m/Y H:i') ?? 'Desconocida' }}</dd></div>
             <div><dt class="font-bold">Registro</dt><dd>{{ $incidencia->registrador?->name }} · {{ $incidencia->created_at?->format('d/m/Y H:i') }}</dd></div>

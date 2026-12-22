@@ -37,8 +37,8 @@ class HojaAsignacion
         $creador = $asignaciones->first()->user;
         $asignadorNombre = $creador?->name ?? 'No identificado';
 
-        $bodegaAsignador = $creador?->bodega?->nombre
-            ?? optional($asignaciones->first()?->bodega)->nombre
+        $bodegaAsignador = $creador?->bodega?->etiqueta
+            ?? optional($asignaciones->first()?->bodega)->etiqueta
             ?? 'No definida';
 
         $formato = app(FormatosDocumento::class)->emitir('asignacion', $grupo);

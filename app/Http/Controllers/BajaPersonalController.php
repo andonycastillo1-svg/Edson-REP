@@ -126,7 +126,10 @@ class BajaPersonalController extends Controller
     private function registro(\App\Models\User $usuario, int $id): BajaPersonal
     {
         return $this->acceso->visibles($usuario)->with([
-            'colaborador', 'region', 'bodega', 'receptor', 'verificador', 'responsableCierre', 'lineas', 'actuaciones.usuario',
+            'colaborador', 'region', 'bodega', 'receptor', 'verificador', 'responsableCierre', 'actuaciones.usuario',
+            'lineas' => fn ($q) => $q->leftJoin('asignaciones_inventarios as asignacion', 'asignacion.id', '=', 'bajas_personal_lineas.asignacion_id')
+                ->leftJoin('bodegas as origen', 'origen.id', '=', 'asignacion.bodega_id')
+                ->select('bajas_personal_lineas.*', 'origen.ubicacion as bodega_ubicacion'),
         ])->findOrFail($id);
     }
 

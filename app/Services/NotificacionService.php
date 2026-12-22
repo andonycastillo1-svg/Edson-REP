@@ -236,8 +236,8 @@ class NotificacionService
 
         $url = $url ?: $this->urlTraslado($operacion, $creador);
 
-        $origen = $operacion->bodegaOrigen?->nombre ?? 'bodega origen';
-        $destino = $operacion->bodegaDestino?->nombre ?? 'bodega destino';
+        $origen = $operacion->bodegaOrigen?->etiqueta ?? 'bodega origen';
+        $destino = $operacion->bodegaDestino?->etiqueta ?? 'bodega destino';
 
         $data = [
             'titulo' => 'Nuevo traslado',
@@ -280,8 +280,8 @@ class NotificacionService
 
         $url = $url ?: $this->urlTraslado($operacion, $actor);
 
-        $origen = $operacion->bodegaOrigen?->nombre ?? 'bodega origen';
-        $destino = $operacion->bodegaDestino?->nombre ?? 'bodega destino';
+        $origen = $operacion->bodegaOrigen?->etiqueta ?? 'bodega origen';
+        $destino = $operacion->bodegaDestino?->etiqueta ?? 'bodega destino';
         $estado = strtolower((string) $operacion->estado);
 
         $mensaje = match ($estado) {
@@ -494,7 +494,7 @@ class NotificacionService
             'titulo' => 'Stock bajo',
             'mensaje' => 'El producto ' . ($inventario->producto?->nombre ?? $inventario->producto_codigo)
                 . ' tiene ' . $inventario->cantidad . ' unidades en '
-                . ($inventario->bodega?->nombre ?? 'la bodega') . '.',
+                . ($inventario->bodega?->etiqueta ?? 'la bodega') . '.',
             'tipo' => 'stock_bajo',
             'url' => route('admin.bodegas.show', $inventario->bodega_id),
             'entidad_id' => (string) $inventario->id,

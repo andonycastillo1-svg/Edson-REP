@@ -22,7 +22,7 @@ class InventarioGeneralController extends Controller
         $esExportacion = $request->routeIs('inventario-general.exportar');
         abort_if($esExportacion && !$exportar, 403);
 
-        $bodegas = Bodega::orderBy('nombre')->orderBy('id')->get(['id', 'nombre']);
+        $bodegas = Bodega::orderBy('nombre')->orderBy('id')->get(['id', 'nombre', 'ubicacion']);
         $ordenesBodega = $bodegas->mapWithKeys(fn ($bodega) => ['bodega_'.$bodega->id => $bodega->id]);
         $filtros = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
@@ -94,12 +94,12 @@ class InventarioGeneralController extends Controller
             return Excel::download(new InventarioGeneralExport($filas, $bodegasVisibles, $usuario->name, [
                 'Búsqueda' => $busqueda,
                 'Código de producto' => $productoCodigo,
-                'Bodega' => $bodegas->find($bodegaFiltro)?->nombre,
+                'Bodega' => $bodegas->find($bodegaFiltro)?->etiqueta,
             ]), 'inventario-general.xlsx');
         }
 
         $columnas = ['codigo' => 'Código', 'producto' => 'Producto']
-            + $bodegasVisibles->mapWithKeys(fn ($bodega) => ['bodega_'.$bodega->id => $bodega->nombre])->all()
+            + $bodegasVisibles->mapWithKeys(fn ($bodega) => ['bodega_'.$bodega->id => $bodega->etiqueta])->all()
             + ['nuevos' => 'Total nuevos', 'usados' => 'Total usados', 'total' => 'Total disponible'];
 
         return view('inventario-general.index', compact(

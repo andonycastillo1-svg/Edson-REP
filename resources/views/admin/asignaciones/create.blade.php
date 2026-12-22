@@ -69,7 +69,7 @@
                         <select data-campo="bodega_id" class="ui-input mt-1" required>
                             <option value="">Selecciona una bodega</option>
                             @foreach($bodegas as $bodega)
-                                <option value="{{ $bodega->id }}">{{ $bodega->nombre }}</option>
+                                <option value="{{ $bodega->id }}">{{ $bodega->etiqueta }}</option>
                             @endforeach
                         </select>
                     </label>

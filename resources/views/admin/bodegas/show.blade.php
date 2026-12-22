@@ -8,7 +8,7 @@
     $ruta = $prefijo.'.bodegas';
 @endphp
 <div class="space-y-4">
-    <x-ui.encabezado :titulo="'Inventario de '.($bodega->nombre ?? 'la bodega')" :descripcion="implode(' · ', array_filter([$bodega->tipo, $bodega->ubicacion]))">
+    <x-ui.encabezado :titulo="'Inventario de '.($bodega->etiqueta ?? 'la bodega')" :descripcion="$bodega->tipo">
         <x-ui.accion :href="route($ruta.'.index')">Volver a bodegas</x-ui.accion>
         @rutaDisponible($ruta.'.inventario.export')
             <x-ui.accion :href="route($ruta.'.inventario.export', [$bodega->id] + request()->query())" icono="archivo">Descargar Excel</x-ui.accion>

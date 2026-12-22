@@ -652,7 +652,7 @@ class CompraController extends Controller
     {
         app(NotificacionService::class)->safeAction(
             fn (NotificacionService $service) => $service->notificarMovimientoInventario(
-                $bodega, $request->user(), 'La compra #'.$compra.' registró una entrada en '.$bodega->nombre.'.', (string) $compra
+                $bodega, $request->user(), 'La compra #'.$compra.' registró una entrada en '.$bodega->etiqueta.'.', (string) $compra
             )
         );
     }

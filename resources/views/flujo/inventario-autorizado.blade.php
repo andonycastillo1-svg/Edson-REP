@@ -9,7 +9,7 @@
                 <select class="ui-input mt-1" name="bodega">
                     <option value="">Todas las autorizadas</option>
                     @foreach($bodegas as $bodega)
-                        <option value="{{ $bodega->id }}" @selected((int) request('bodega') === $bodega->id)>{{ $bodega->nombre }}</option>
+                        <option value="{{ $bodega->id }}" @selected((int) request('bodega') === $bodega->id)>{{ $bodega->etiqueta }}</option>
                     @endforeach
                 </select>
             </label>
@@ -20,7 +20,7 @@
         <ul class="divide-y divide-slate-200">
             @forelse($existencias as $fila)
                 <li class="flex flex-wrap justify-between gap-2 py-3">
-                    <span><strong>{{ $fila->producto?->nombre ?? $fila->producto_codigo }}</strong><small class="block">{{ $fila->bodega->nombre }} · {{ ucfirst($fila->stock_tipo) }}</small></span>
+                    <span><strong>{{ $fila->producto?->nombre ?? $fila->producto_codigo }}</strong><small class="block">{{ $fila->bodega->etiqueta }} · {{ ucfirst($fila->stock_tipo) }}</small></span>
                     <span>{{ $fila->cantidad }} unidades</span>
                 </li>
             @empty

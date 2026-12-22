@@ -30,10 +30,10 @@ class InventarioGeneralTest extends TestCase
 
     public function test_una_cuenta_sin_bodega_consulta_todas_las_existencias_y_exporta_los_mismos_resultados(): void
     {
-        $central = Bodega::create(['nombre' => 'Central QA', 'tipo' => 'Principal']);
-        $coc = Bodega::create(['nombre' => 'Costa QA', 'tipo' => 'Regional']);
-        $noc = Bodega::create(['nombre' => 'Norte QA', 'tipo' => 'Regional']);
-        $vacia = Bodega::create(['nombre' => 'Bodega vacía QA', 'tipo' => 'Regional']);
+        $central = Bodega::create(['nombre' => 'CENTRAL QA', 'tipo' => 'Principal']);
+        $coc = Bodega::create(['nombre' => 'COCI', 'ubicacion' => ' Salcajá ', 'tipo' => 'Regional']);
+        $noc = Bodega::create(['nombre' => 'COCI', 'ubicacion' => 'San Marcos', 'tipo' => 'Regional']);
+        $vacia = Bodega::create(['nombre' => 'Bodega vacía QA', 'ubicacion' => ' ', 'tipo' => 'Regional']);
         Producto::create(['codigo' => 'FTG-0', 'nombre' => 'Alicate']);
         Producto::create(['codigo' => 'FTG-X', 'nombre' => 'Alicate reforzado']);
         Producto::create(['codigo' => 'FTG-Z', 'nombre' => 'Alicate sin saldo']);
@@ -54,6 +54,10 @@ class InventarioGeneralTest extends TestCase
         $filtros = ['producto_codigo' => 'FTG-0', 'orden' => 'total', 'direccion' => 'desc'];
         $respuesta = $this->get(route('inventario-general.index', $filtros))
             ->assertOk()->assertSee('Bodega vacía QA')->assertSee('Quitar filtro de producto')
+            ->assertSee('<option value="'.$coc->id.'" >COCI - Salcajá</option>', false)
+            ->assertSee('<option value="'.$noc->id.'" >COCI - San Marcos</option>', false)
+            ->assertViewHas('columnas', fn ($columnas) => $columnas['bodega_'.$coc->id] === 'COCI - Salcajá'
+                && $columnas['bodega_'.$noc->id] === 'COCI - San Marcos')
             ->assertSeeText('Nuevos 0')->assertSeeText('Usados 0');
         $registros = $respuesta->viewData('existencias');
         $this->assertSame(1, $registros->total());
@@ -77,7 +81,9 @@ class InventarioGeneralTest extends TestCase
 
         $hoja = $this->leerExcel($filtros)->getActiveSheet();
         $this->assertSame('Bodega vacía QA', $hoja->getCell('C7')->getValue());
-        $this->assertSame('Central QA', $hoja->getCell('E7')->getValue());
+        $this->assertSame('CENTRAL QA', $hoja->getCell('E7')->getValue());
+        $this->assertSame('COCI - Salcajá', $hoja->getCell('G7')->getValue());
+        $this->assertSame('COCI - San Marcos', $hoja->getCell('I7')->getValue());
         $this->assertArrayHasKey('E7:F7', $hoja->getMergeCells());
         $this->assertSame([
             ['Código', 'Producto', 'Nuevos', 'Usados', 'Nuevos', 'Usados', 'Nuevos', 'Usados', 'Nuevos', 'Usados', 'Total nuevos', 'Total usados', 'Total disponible'],
@@ -88,7 +94,8 @@ class InventarioGeneralTest extends TestCase
         $this->assertSame([[28, 5, 33]], $hoja->rangeToArray('K11:M11', formatData: false));
 
         $hojaFiltrada = $this->leerExcel(['bodega' => $coc->id, 'orden' => 'nuevos'])->getActiveSheet();
-        $this->assertSame('Costa QA', $hojaFiltrada->getCell('C7')->getValue());
+        $this->assertSame('COCI - Salcajá', $hojaFiltrada->getCell('C7')->getValue());
+        $this->assertSame('Bodega: COCI - Salcajá', $hojaFiltrada->getCell('B5')->getValue());
         $this->assertSame([
             ['FTG-X', 'Alicate reforzado', 4, 0, 4, 0, 4],
             ['FTG-0', 'Alicate', 5, 2, 5, 2, 7],

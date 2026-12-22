@@ -197,7 +197,7 @@ class BodegaController extends Controller
             ->get();
 
         $filename = 'inventario_bodega_'.$bodega->id.'_'.now()->format('Y-m-d_Hi').'.xlsx';
-        $filters = ['Bodega' => $bodega->nombre, 'Condición' => ($request->query('stock_tipo') ?: 'Disponible')];
+        $filters = ['Bodega' => $bodega->etiqueta, 'Condición' => ($request->query('stock_tipo') ?: 'Disponible')];
 
         if ($request->filled('q')) {
             $filters['Búsqueda'] = trim((string) $request->query('q'));
@@ -207,7 +207,7 @@ class BodegaController extends Controller
             ? $this->camposInventario($request, $bodega, $inventarios->pluck('producto_codigo'), 'exportacion')
             : [];
         return Excel::download(
-            new InventarioBodegaExport($inventarios, $bodega->nombre, $request->user()->name, $filters, $campos),
+            new InventarioBodegaExport($inventarios, $bodega->etiqueta, $request->user()->name, $filters, $campos),
             $filename
         );
     }

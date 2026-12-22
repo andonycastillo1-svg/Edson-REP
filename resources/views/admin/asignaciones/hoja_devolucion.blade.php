@@ -16,7 +16,7 @@
     'referencia' => 'Devolución · '.$grupo,
     'columnas' => ['Código', 'Producto', 'Bodega de origen', 'Condición', 'Cantidad'],
     'filas' => $movimientos->map(fn ($fila) => [
-        $fila->asignacion?->producto_codigo, $fila->asignacion?->producto?->nombre, $fila->asignacion?->bodega?->nombre,
+        $fila->asignacion?->producto_codigo, $fila->asignacion?->producto?->nombre, $fila->asignacion?->bodega?->etiqueta,
         $fila->condicion_devolucion ?? $fila->detalle, $fila->cantidad,
     ]),
     'firmantes' => [$primerMovimiento->user?->name, $colaborador?->nombre],
