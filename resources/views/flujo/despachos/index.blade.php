@@ -7,7 +7,7 @@
                     <label class="ui-label">Bodega regional de destino
                         <select class="ui-input mt-1" name="bodega_destino_id" required>
                             <option value="">Selecciona una bodega</option>
-                            @foreach($bodegas as $bodega)<option value="{{ $bodega->id }}" @selected(old('bodega_destino_id') == $bodega->id)>{{ $bodega->nombre }}</option>@endforeach
+                            @foreach($bodegas as $bodega)<option value="{{ $bodega->id }}" @selected(old('bodega_destino_id') == $bodega->id)>{{ $bodega->etiqueta }}</option>@endforeach
                         </select>
                     </label>
                     <label class="ui-label">Observaciones
@@ -36,7 +36,7 @@
             @forelse($despachos as $despacho)
                 <li class="flex flex-wrap items-center justify-between gap-2 py-3">
                     <div>
-                        <a class="flujo-enlace" href="{{ route('flujo.despachos.show', $despacho) }}">#{{ $despacho->id }} · {{ $despacho->region?->nombre }} · {{ $despacho->destino?->nombre }}</a>
+                        <a class="flujo-enlace" href="{{ route('flujo.despachos.show', $despacho) }}">#{{ $despacho->id }} · {{ $despacho->region?->nombre }} · {{ $despacho->destino?->etiqueta }}</a>
                         <p class="text-sm text-muted">{{ $despacho->enviado_en->format('d/m/Y H:i') }} · {{ $despacho->emisor?->name }} · {{ $despacho->lineas_count }} artículos</p>
                     </div>
                     <x-ui.estado :variante="$despacho->recibido_en ? 'exito' : 'pendiente'">{{ $despacho->recibido_en ? 'Recepción registrada' : 'En tránsito' }}</x-ui.estado>

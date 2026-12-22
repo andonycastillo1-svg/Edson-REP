@@ -3,7 +3,7 @@
         <x-sistema.panel>
             <div class="flujo-cabecera-panel">
                 <h2 class="text-lg font-bold">Cargar asignaciones</h2>
-                <span class="ui-badge ui-badge-info">Salida de {{ $bodega->nombre }}</span>
+                <span class="ui-badge ui-badge-info">Salida de {{ $bodega->etiqueta }}</span>
             </div>
             <form method="POST" enctype="multipart/form-data" action="{{ route('flujo.importar.preview') }}" class="space-y-3">
                 @csrf

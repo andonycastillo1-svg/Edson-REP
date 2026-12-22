@@ -54,7 +54,8 @@ class SeguimientoController extends Controller
             ->whereIn('p.consolidado_id', clone $ids);
         $bodegas = Bodega::whereIn('id', (clone $asignaciones)->select('a.bodega_id'))
             ->orWhereIn('id', (clone $asignaciones)->join('despacho_regional_lineas as dl', 'dl.asignacion_id', '=', 'a.id')
-                ->join('despachos_regionales as d', 'd.id', '=', 'dl.despacho_id')->select('d.bodega_destino_id'))->orderBy('nombre')->pluck('nombre', 'id');
+                ->join('despachos_regionales as d', 'd.id', '=', 'dl.despacho_id')->select('d.bodega_destino_id'))
+            ->orderBy('nombre')->get(['id', 'nombre', 'ubicacion'])->pluck('etiqueta', 'id');
         $opciones = [
             'region_id' => ['Región', Region::whereIn('id', (clone $inspecciones)->select('i.region_id'))->orderBy('nombre')->pluck('nombre', 'id')],
             'coordinador_id' => ['Coordinación', User::whereIn('id', (clone $visible)->select('coordinador_id'))->orderBy('name')->pluck('name', 'id')],

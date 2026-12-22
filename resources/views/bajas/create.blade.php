@@ -6,7 +6,7 @@
     $vida = app(\App\Services\AsignacionVidaUtilService::class);
     $filas = $articulos->map(fn ($fila) => [
         'id' => $fila->id, 'producto' => $fila->producto?->nombre, 'codigo' => $fila->producto_codigo,
-        'bodega' => $fila->bodega?->nombre, 'cantidad' => $fila->cantidad_asignada,
+        'bodega' => $fila->bodega?->etiqueta, 'cantidad' => $fila->cantidad_asignada,
         'entrega' => ($fila->entrega?->salida_en ?? $fila->fecha)?->format('d/m/Y H:i'),
         'restante' => $vida->restante($fila, now()),
     ]);
@@ -25,7 +25,7 @@
                     <select required name="bodega_id" class="ui-input mt-1">
                         <option value="">Selecciona una bodega</option>
                         @foreach($bodegas as $bodega)
-                            <option value="{{ $bodega->id }}" @selected((string) $bodega->id === (string) old('bodega_id', $bodegas->count() === 1 ? $bodega->id : ''))>{{ $bodega->nombre }}</option>
+                            <option value="{{ $bodega->id }}" @selected((string) $bodega->id === (string) old('bodega_id', $bodegas->count() === 1 ? $bodega->id : ''))>{{ $bodega->etiqueta }}</option>
                         @endforeach
                     </select>
                 </label>

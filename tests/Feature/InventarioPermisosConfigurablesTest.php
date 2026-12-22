@@ -122,11 +122,15 @@ class InventarioPermisosConfigurablesTest extends TestCase
 
     public function test_custodias_se_filtran_por_region_y_bodega_en_formulario_listado_y_lotes(): void
     {
+        $this->central->update(['nombre' => 'COCI', 'ubicacion' => 'Salcajá']);
+        $this->regional->update(['nombre' => 'COCI', 'ubicacion' => 'San Marcos']);
         $this->alistar($this->coordinador, ['asignaciones.crear', 'asignaciones.consultar', 'asignaciones.devolver'], [$this->central->id], [$this->norte->id]);
         $ruta = route('operador.asignaciones.store');
         $this->actingAs($this->coordinador->fresh())->get(route('operador.asignaciones.create'))
             ->assertOk()->assertSee('Busca por código, nombre o apellidos')->assertDontSee('Persona NORTE-01')
-            ->assertDontSee('Persona SUR-01')->assertDontSee('Bodega ajena QA');
+            ->assertDontSee('Persona SUR-01')->assertDontSee('Bodega ajena QA')
+            ->assertSee('<option value="'.$this->central->id.'">COCI - Salcajá</option>', false)
+            ->assertDontSeeText('COCI - San Marcos');
         $this->getJson(route('operador.asignaciones.participantes', ['q' => 'Persona']))
             ->assertOk()->assertJsonCount(1)->assertJsonPath('0.codigo', 'NORTE-01');
         $this->getJson(route('operador.asignaciones.contexto', ['colaborador_codigo' => 'SUR-01']))->assertForbidden();
@@ -135,6 +139,7 @@ class InventarioPermisosConfigurablesTest extends TestCase
         $this->post($ruta, $this->entrega('NORTE-01', $this->central))->assertSessionHasNoErrors();
         $asignacion = AsignacionInventario::sole();
         $this->assertSame($this->coordinador->id, $asignacion->user_id);
+        $this->get(route('operador.asignaciones.entrega', $asignacion->grupo_asignacion))->assertOk()->assertSeeText('COCI - Salcajá');
         $this->actingAs($this->admin)->post($ruta, $this->entrega('SUR-01', $this->central, 'EQUIPO-B'))->assertSessionHasNoErrors();
         $fuera = AsignacionInventario::where('colaborador_codigo', 'SUR-01')->sole();
         $this->actingAs($this->coordinador->fresh())->get(route('operador.asignaciones.index'))
@@ -153,10 +158,14 @@ class InventarioPermisosConfigurablesTest extends TestCase
 
     public function test_traslado_exige_origen_y_destino_autorizados_y_solo_destino_puede_decidir(): void
     {
-        $this->alistar($this->coordinador, ['traslados.crear', 'traslados.consultar', 'traslados.exportar', 'traslados.aprobar'], [$this->central->id, $this->regional->id]);
+        $this->central->update(['nombre' => 'COCI', 'ubicacion' => 'Salcajá']);
+        $this->regional->update(['nombre' => 'COCI', 'ubicacion' => 'San Marcos']);
+        $this->alistar($this->coordinador, ['traslados.crear', 'traslados.consultar', 'traslados.exportar', 'traslados.datos_exportar', 'traslados.aprobar'], [$this->central->id, $this->regional->id]);
         $this->alistar($this->rrhh, ['traslados.consultar', 'traslados.aprobar', 'traslados.rechazar'], [$this->otraBodega->id]);
         $ruta = route('operador.operaciones.traslados.store');
-        $this->actingAs($this->coordinador->fresh())->postJson($ruta, $this->traslado($this->otraBodega))->assertForbidden();
+        $this->actingAs($this->coordinador->fresh())->get(route('operador.operaciones.traslados.create'))
+            ->assertOk()->assertSeeText('COCI - Salcajá')->assertSeeText('COCI - San Marcos')->assertDontSeeText('Bodega ajena QA');
+        $this->postJson($ruta, $this->traslado($this->otraBodega))->assertForbidden();
         $this->post($ruta, $this->traslado($this->regional))->assertSessionHasNoErrors();
         $fila = Operacion::sole();
         $this->assertSame($this->coordinador->id, $fila->creado_por);
@@ -165,7 +174,20 @@ class InventarioPermisosConfigurablesTest extends TestCase
         $this->get(route('operador.operaciones.traslados.show', $fila))->assertOk()
             ->assertSee('href="'.$hoja.'"', false)->assertSee('target="_blank" rel="noopener"', false);
         $this->get($hoja)->assertOk()->assertSeeText('Hoja de traslado')
-            ->assertSeeText('Imprimir / Guardar PDF');
+            ->assertSeeText('Imprimir / Guardar PDF')->assertSeeText('COCI - Salcajá')->assertSeeText('COCI - San Marcos');
+        $listado = route('operador.operaciones.traslados.index', ['destino' => $this->regional->id]);
+        $this->get($listado)->assertOk()->assertSeeText('COCI - Salcajá → COCI - San Marcos')
+            ->assertSee('<option value="'.$this->regional->id.'" selected>COCI - San Marcos</option>', false);
+
+        $excel = $this->get(route('operador.operaciones.traslados.index', ['xlsx' => 1]))->assertDownload('traslados.xlsx');
+        $archivo = tempnam(sys_get_temp_dir(), 'traslados');
+        try {
+            file_put_contents($archivo, $excel->streamedContent());
+            $hojaExcel = \PhpOffice\PhpSpreadsheet\IOFactory::load($archivo)->getActiveSheet();
+            $this->assertSame([['COCI - Salcajá', 'COCI - San Marcos']], $hojaExcel->rangeToArray('B2:C2'));
+        } finally {
+            unlink($archivo);
+        }
         $aprobar = route('operador.operaciones.traslados.aprobar', $fila);
         $this->postJson($aprobar)->assertForbidden();
         $this->actingAs($this->rrhh->fresh())->postJson($aprobar)->assertForbidden();

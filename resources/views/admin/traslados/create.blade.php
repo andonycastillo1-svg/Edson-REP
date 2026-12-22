@@ -34,7 +34,7 @@
             @if($origenFijo)
               <input type="hidden" name="bodega_origen_id" value="{{ $origenId }}">
               <div class="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-slate-100">
-                {{ optional($bodegas->firstWhere('id', $origenId))->nombre }}
+                {{ $bodegas->firstWhere('id', $origenId)?->etiqueta }}
               </div>
             @else
               <select id="bodega_origen" name="bodega_origen_id" required class="ui-select mt-1">
@@ -42,7 +42,7 @@
                 @foreach($origenes as $b)
                   <option value="{{ $b->id }}"
                     {{ (string) old('bodega_origen_id', $origenId) === (string) $b->id ? 'selected' : '' }}>
-                    {{ $b->nombre }}
+                    {{ $b->etiqueta }}
                   </option>
                 @endforeach
               </select>
@@ -56,7 +56,7 @@
               @foreach($bodegas as $b)
                   <option value="{{ $b->id }}" @selected((string) old('bodega_destino_id') === (string) $b->id)
                     @if((string) $b->id === (string) $origenSeleccionado) hidden disabled @endif>
-                    {{ $b->nombre }}
+                    {{ $b->etiqueta }}
                   </option>
               @endforeach
             </select>

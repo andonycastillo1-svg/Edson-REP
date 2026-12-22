@@ -9,7 +9,7 @@
         'Código de identificación' => $colaborador->codigo,
         ...(in_array('puesto', $visible, true) ? ['Puesto' => $colaborador->puesto] : []),
         ...(in_array('region', $visible, true) ? ['Región' => $colaborador->region?->nombre] : []),
-        'Bodega de salida' => $primera->bodega?->nombre ?? $bodegaAsignador,
+        'Bodega de salida' => $primera->bodega?->etiqueta ?? $bodegaAsignador,
         'Fecha de entrega' => ($entrega?->salida_en ?? $primera->fecha)?->format('d/m/Y H:i'),
         'Responsable de entrega' => $asignadorNombre,
         'Responsable de recepción' => $entrega && !$entrega->confirmada_en ? 'Recepción pendiente' : $colaborador->nombre,

@@ -20,7 +20,7 @@
             <select class="ui-input mt-1" name="bodega">
                 <option value="">Todas las bodegas</option>
                 @foreach($bodegas as $bodega)
-                    <option value="{{ $bodega->id }}" @selected((int) ($filtros['bodega'] ?? 0) === $bodega->id)>{{ $bodega->nombre }}</option>
+                    <option value="{{ $bodega->id }}" @selected((int) ($filtros['bodega'] ?? 0) === $bodega->id)>{{ $bodega->etiqueta }}</option>
                 @endforeach
             </select>
         </label>

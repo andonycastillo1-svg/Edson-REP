@@ -83,7 +83,7 @@
                     <h2 class="text-lg font-bold">Resumen por producto</h2>
                     <p class="mt-1 max-w-3xl text-sm">La compra total suma lo recibido y lo pendiente. El saldo actual aparece una vez por producto. Cuando existe un plan guardado, el pendiente sigue sus cantidades.</p>
                 </div>
-                @if($bodega)<span class="ui-badge ui-badge-info">{{ $bodega->nombre }}</span>@endif
+                @if($bodega)<span class="ui-badge ui-badge-info">{{ $bodega->etiqueta }}</span>@endif
             </div>
             @if($porConciliar->isNotEmpty())
                 <div class="ui-alert-warning mb-4">

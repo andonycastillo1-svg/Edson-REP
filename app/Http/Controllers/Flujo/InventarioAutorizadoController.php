@@ -45,7 +45,7 @@ class InventarioAutorizadoController extends Controller
 
         if ($request->boolean('xlsx')) {
             return $excel->descargar('existencias_autorizadas', ['Bodega', 'Código', 'Producto', 'Condición', 'Cantidad'],
-                $consulta->lazy(200)->map(fn ($fila) => [$fila->bodega->nombre, $fila->producto_codigo, $fila->producto?->nombre, $fila->stock_tipo, $fila->cantidad]));
+                $consulta->lazy(200)->map(fn ($fila) => [$fila->bodega->etiqueta, $fila->producto_codigo, $fila->producto?->nombre, $fila->stock_tipo, $fila->cantidad]));
         }
 
         $permisoMovimientos = $this->permisos->permite($usuario, 'inventario.movimientos');

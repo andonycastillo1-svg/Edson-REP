@@ -28,7 +28,7 @@
                     @forelse($registros as $registro)
                         <tr>
                             <th scope="row">{{ $registro->colaborador->nombre }} <span class="block text-sm font-normal">{{ $registro->colaborador_codigo }}</span></th>
-                            <td>{{ $registro->region->nombre }}<br>{{ $registro->bodega->nombre }}</td>
+                            <td>{{ $registro->region->nombre }}<br>{{ $registro->bodega->etiqueta }}</td>
                             <td>{{ $registro->recibido_en->format('d/m/Y H:i') }}<br>{{ $registro->receptor->name }}</td>
                             <td>{{ $registro->provisional_total - $registro->provisional_faltantes }} recibidos<br>{{ (int) $registro->provisional_faltantes }} faltantes</td>
                             <td><x-ui.estado :variante="$registro->estado === 'pendiente' ? 'pendiente' : 'exito'">{{ \App\Models\BajaPersonal::ESTADOS[$registro->estado] }}</x-ui.estado></td>

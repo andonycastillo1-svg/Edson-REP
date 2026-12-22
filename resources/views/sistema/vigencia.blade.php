@@ -21,13 +21,14 @@
                 <tbody>
                     @forelse($filas as $fila)
                         <tr>
-                            <th scope="row">{{ $fila->nombre }} <small class="block text-muted">{{ $fila->getKey() }}</small></th>
+                            @php($etiqueta = $fila->etiqueta ?? $fila->nombre)
+                            <th scope="row">{{ $etiqueta }} <small class="block text-muted">{{ $fila->getKey() }}</small></th>
                             <td><x-ui.estado :variante="$fila->activo ? 'exito' : 'pendiente'">{{ $fila->activo ? 'Activo' : 'Inactivo' }}</x-ui.estado></td>
                             <td>
                                 <form method="post" action="{{ route('sistema.vigencia.cambiar', [$catalogo, $fila]) }}">
                                     @csrf @method('PATCH')
                                     <x-ui.accion type="submit" name="activo" :value="$fila->activo ? '0' : '1'"
-                                        :data-confirmar="$fila->activo ? '¿Inactivar '.$fila->nombre.'?' : '¿Reactivar '.$fila->nombre.'?'">
+                                        :data-confirmar="$fila->activo ? '¿Inactivar '.$etiqueta.'?' : '¿Reactivar '.$etiqueta.'?'">
                                         {{ $fila->activo ? 'Inactivar' : 'Reactivar' }}
                                     </x-ui.accion>
                                 </form>

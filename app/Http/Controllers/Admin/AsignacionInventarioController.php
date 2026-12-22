@@ -256,7 +256,7 @@ class AsignacionInventarioController extends Controller
         }
         $usuario = $request->user();
         $bodegas = Bodega::activos()->whereKey($this->inventario->bodegasPara($usuario, 'asignaciones.crear'))
-            ->orderBy('nombre')->get(['id', 'nombre']);
+            ->orderBy('nombre')->get(['id', 'nombre', 'ubicacion']);
         $motivos = MotivoAsignacion::where('activo', true)->orderBy('nombre')->get();
         $consolidadosOrigen = $requerimientos->conPendientes($usuario)->with('corte:id,nombre', 'coordinador:id,name')
             ->latest('id')->get(['id', 'nombre', 'corte_id', 'coordinador_id']);

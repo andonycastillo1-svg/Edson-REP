@@ -24,7 +24,7 @@
             <select class="ui-select mt-1" name="bodega">
                 <option value="">Todas</option>
                 @foreach($bodegas as $bodega)
-                    <option value="{{ $bodega->id }}" @selected((string) request('bodega') === (string) $bodega->id)>{{ $bodega->nombre }}</option>
+                    <option value="{{ $bodega->id }}" @selected((string) request('bodega') === (string) $bodega->id)>{{ $bodega->etiqueta }}</option>
                 @endforeach
             </select>
         </label>
@@ -54,7 +54,7 @@
                             <td><strong>{{ $asignacion->colaborador?->nombre ?? $asignacion->colaborador_codigo }}</strong><p>{{ $asignacion->colaborador_codigo }}</p></td>
                             <td>{{ $asignacion->producto?->nombre ?? $asignacion->producto_codigo }}</td>
                             <td>{{ $fila->cantidad }}</td>
-                            <td>{{ $fila->user?->name ?? '—' }}<p>{{ ($fila->bodegaRetorno ?? $asignacion->bodega)?->nombre ?? '—' }}</p></td>
+                            <td>{{ $fila->user?->name ?? '—' }}<p>{{ ($fila->bodegaRetorno ?? $asignacion->bodega)?->etiqueta ?? '—' }}</p></td>
                             <td>
                                 @if($grupo && isset($gruposDevolucion[$grupo]) && !isset($documentosMostrados[$grupo]))
                                     @php($documentosMostrados[$grupo] = true)

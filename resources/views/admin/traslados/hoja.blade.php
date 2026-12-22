@@ -2,8 +2,8 @@
     $datos = [
         'Estado' => $operacion->estado,
         'Fecha de solicitud' => $operacion->created_at?->format('d/m/Y H:i'),
-        'Origen' => $operacion->bodegaOrigen?->nombre,
-        'Destino' => $operacion->bodegaDestino?->nombre,
+        'Origen' => $operacion->bodegaOrigen?->etiqueta,
+        'Destino' => $operacion->bodegaDestino?->etiqueta,
         'Solicitó y entrega' => $operacion->creador?->name,
         'Autorizó la recepción' => $operacion->aprobador?->name,
         ...(in_array('recepcion', $formato['campos'], true) && $operacion->aprobado_en ? ['Fecha de aprobación' => $operacion->aprobado_en->format('d/m/Y H:i')] : []),

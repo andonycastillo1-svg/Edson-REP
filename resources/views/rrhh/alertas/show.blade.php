@@ -32,7 +32,7 @@
         @if($alerta->asignacionAnterior && $alerta->asignacionNueva)
             <dl class="my-4 grid gap-3 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-2">
                 <div><dt class="font-bold">Custodia anterior</dt><dd>{{ $alerta->asignacionAnterior->custodia_etiqueta }}</dd></div>
-                <div><dt class="font-bold">Fecha de la nueva salida</dt><dd>{{ ($alerta->asignacionNueva->entrega?->salida_en ?? $alerta->asignacionNueva->fecha)->format('d/m/Y H:i') }} · {{ $alerta->asignacionNueva->bodega?->nombre }}</dd></div>
+                <div><dt class="font-bold">Fecha de la nueva salida</dt><dd>{{ ($alerta->asignacionNueva->entrega?->salida_en ?? $alerta->asignacionNueva->fecha)->format('d/m/Y H:i') }} · {{ $alerta->asignacionNueva->bodega?->etiqueta }}</dd></div>
             </dl>
         @endif
         @if($alerta->incidencia?->archivo)
@@ -57,7 +57,7 @@
             <ul class="divide-y divide-slate-200 text-sm">
                 @foreach($historial as $fila)
                     <li class="py-2">
-                        <p>{{ ($fila->entrega?->salida_en ?? $fila->fecha)->format('d/m/Y H:i') }} · {{ $fila->bodega?->nombre }} · {{ $fila->custodia_etiqueta }}</p>
+                        <p>{{ ($fila->entrega?->salida_en ?? $fila->fecha)->format('d/m/Y H:i') }} · {{ $fila->bodega?->etiqueta }} · {{ $fila->custodia_etiqueta }}</p>
                         @foreach($fila->movimientos->whereIn('tipo', ['Devolucion', 'Reemplazo']) as $movimiento)
                             <p>Retorno físico · {{ ($movimiento->ocurrio_en ?? $movimiento->created_at)?->format('d/m/Y H:i') }} · {{ $movimiento->cantidad }} unidad(es)</p>
                         @endforeach

@@ -37,7 +37,7 @@
                         <label for="bodega-principal" class="text-sm font-semibold">Bodega principal
                             <select id="bodega-principal" name="bodega_principal" aria-label="Bodega principal" class="mt-1 w-full">
                                 <option value="">Usar la bodega principal predeterminada</option>
-                                @foreach($bodegas as $bodega)<option value="{{ $bodega->id }}" @selected(old('bodega_principal', $general['bodega_principal'] ?? null) == $bodega->id)>{{ $bodega->nombre }}</option>@endforeach
+                                @foreach($bodegas as $bodega)<option value="{{ $bodega->id }}" @selected(old('bodega_principal', $general['bodega_principal'] ?? null) == $bodega->id)>{{ $bodega->etiqueta }}</option>@endforeach
                             </select>
                         </label>
                         <label class="text-sm font-semibold">Minutos de inactividad antes de cerrar sesión

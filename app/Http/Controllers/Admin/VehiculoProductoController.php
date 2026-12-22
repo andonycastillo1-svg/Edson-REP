@@ -67,7 +67,7 @@ class VehiculoProductoController extends Controller
             $filas = $consulta->when($visibleBodegas !== null, fn ($q) => $q->whereIn('bodega_id', $visibleBodegas))
                 ->lazy(250)->map(fn ($fila) => [
                     $fila->vehiculo_vin, $fila->vehiculo?->placa, $fila->producto_codigo, $fila->producto?->nombre,
-                    $fila->bodega?->nombre, (int) $fila->cantidad, $fila->fecha, $fila->estado, $fila->asignadoPor?->name,
+                    $fila->bodega?->etiqueta, (int) $fila->cantidad, $fila->fecha, $fila->estado, $fila->asignadoPor?->name,
                 ]);
 
             return app(ExportarExcel::class)->descargar('refacciones-de-vehiculos', [

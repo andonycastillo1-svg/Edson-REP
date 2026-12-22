@@ -96,7 +96,7 @@
 
                     @foreach($bodegas as $b)
                         <option value="{{ $b->id }}" {{ old('bodega_id') == $b->id ? 'selected' : '' }}>
-                            {{ $b->nombre }}
+                            {{ $b->etiqueta }}
                         </option>
                     @endforeach
                 </select>

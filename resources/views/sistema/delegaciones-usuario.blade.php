@@ -48,7 +48,7 @@
                     <div class="grid gap-2 sm:grid-cols-2">
                         @foreach($opciones as $opcion)
                             <label class="flex min-h-11 items-center gap-2 text-sm">
-                                <input type="checkbox" name="{{ $campo }}[]" value="{{ $opcion->id }}" @checked(in_array($opcion->id, old($campo, [])))>{{ $opcion->nombre }}
+                                <input type="checkbox" name="{{ $campo }}[]" value="{{ $opcion->id }}" @checked(in_array($opcion->id, old($campo, [])))>{{ $opcion->etiqueta ?? $opcion->nombre }}
                             </label>
                         @endforeach
                     </div>
@@ -66,7 +66,7 @@
                 <div class="space-y-2 p-3 text-sm">
                     <p>{{ $fila->vigente_desde->format('d/m/Y H:i') }} – {{ $fila->vigente_hasta->format('d/m/Y H:i') }}</p>
                     <p>{{ $fila->motivo }} · Autorizó {{ $fila->autorizador->name }}</p>
-                    <p>{{ $fila->regiones->concat($fila->bodegas)->pluck('nombre')->join(', ') }}</p>
+                    <p>{{ $fila->regiones->pluck('nombre')->concat($fila->bodegas->pluck('etiqueta'))->join(', ') }}</p>
                     <ul class="list-disc pl-5">
                         @foreach($fila->permisos as $permiso)<li>{{ \App\Sistema\CatalogoPermisos::presentacion($permiso)['titulo'] }}</li>@endforeach
                     </ul>

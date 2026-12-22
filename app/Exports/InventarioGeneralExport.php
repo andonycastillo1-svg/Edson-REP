@@ -70,7 +70,7 @@ class InventarioGeneralExport extends FormattedExcelExport implements WithStrict
         $filas = parent::array();
         $grupos = [null, null];
         foreach ($this->bodegas as $bodega) {
-            $grupos[] = $bodega->nombre;
+            $grupos[] = $bodega->etiqueta;
             $grupos[] = null;
         }
         array_splice($filas, $this->headingRow - 2, 0, [[...$grupos, 'Totales por producto']]);

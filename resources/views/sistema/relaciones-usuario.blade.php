@@ -1,6 +1,6 @@
 <x-sistema.panel titulo="Relaciones operativas" id="relaciones" data-panel-pestana>
     <dl class="mb-4 grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt class="font-semibold">Bodega</dt><dd>{{ $usuario->bodega?->nombre ?? 'Sin bodega asignada' }}</dd></div>
+        <div><dt class="font-semibold">Bodega</dt><dd>{{ $usuario->bodega?->etiqueta ?? 'Sin bodega asignada' }}</dd></div>
         <div><dt class="font-semibold">Coordinador del supervisor</dt><dd>{{ $usuario->coordinador?->name ?? 'Sin coordinador asignado' }}</dd></div>
         <div><dt class="font-semibold">Supervisores relacionados</dt><dd>{{ $usuario->supervisoresAsignados->pluck('name')->join(', ') ?: 'Sin supervisores asignados' }}</dd></div>
         <div><dt class="font-semibold">Almacenista</dt><dd>{{ $usuario->almacenistasAsignados->pluck('name')->join(', ') ?: 'Sin almacenista asignado' }}</dd></div>
@@ -36,7 +36,7 @@
                 @foreach($bodegas as $bodega)
                     <label class="flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm">
                         <input type="checkbox" name="bodegas_operativas[]" value="{{ $bodega->id }}" @checked(in_array($bodega->id, old('bodegas_operativas', $bodegasOperativas)))>
-                        {{ $bodega->nombre }}
+                        {{ $bodega->etiqueta }}
                     </label>
                 @endforeach
             </div>
@@ -48,7 +48,7 @@
                 @foreach($bodegas as $bodega)
                     <label class="flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm">
                         <input type="checkbox" name="bodegas_inventario[]" value="{{ $bodega->id }}" @checked(in_array($bodega->id, old('bodegas_inventario', $bodegasInventario)))>
-                        {{ $bodega->nombre }}
+                        {{ $bodega->etiqueta }}
                     </label>
                 @endforeach
             </div>
@@ -56,7 +56,7 @@
         @if($bodegaPrincipal)
             <label class="flex min-h-11 items-center gap-2 text-sm">
                 <input type="checkbox" name="opera_requerimientos" value="1" @checked(old('opera_requerimientos', $operaRequerimientos))>
-                Responsabilidad de requerimientos en {{ $bodegaPrincipal->nombre }}
+                Responsabilidad de requerimientos en {{ $bodegaPrincipal->etiqueta }}
             </label>
         @endif
         @if($formularioCoordinacion)

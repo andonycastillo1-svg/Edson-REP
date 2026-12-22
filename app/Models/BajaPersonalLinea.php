@@ -14,6 +14,11 @@ class BajaPersonalLinea extends Model
 
     protected $casts = ['recepcion' => 'array', 'verificacion' => 'array', 'custodia' => 'array', 'incidencias' => 'array'];
 
+    public function getBodegaEtiquetaAttribute(): ?string
+    {
+        return Bodega::formatearEtiqueta($this->custodia['bodega'] ?? null, $this->bodega_ubicacion ?? null);
+    }
+
     public static function estadoReferencia(array $incidencia): string
     {
         if (!in_array($incidencia['politica'], ['proporcional', 'escalonada'], true)) {

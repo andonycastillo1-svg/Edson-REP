@@ -101,7 +101,7 @@
                     @foreach($bodegas as $b)
                         <option value="{{ $b->id }}"
                             {{ (int) old('bodega_id', $usuario->bodega_id) === (int) $b->id ? 'selected' : '' }}>
-                            {{ $b->nombre }}@unless($b->activo) (inactiva)@endunless
+                            {{ $b->etiqueta }}@unless($b->activo) (inactiva)@endunless
                         </option>
                     @endforeach
                 </select>

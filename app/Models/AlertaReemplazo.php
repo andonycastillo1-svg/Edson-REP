@@ -105,8 +105,8 @@ class AlertaReemplazo extends Model
 
     public function getBodegaNombreAttribute(): ?string
     {
-        return $this->incidencia?->asignacion?->bodega?->nombre
-            ?? $this->asignacionAnterior?->bodega?->nombre ?? $this->asignacionNueva?->bodega?->nombre ?? $this->refaccion?->bodega?->nombre;
+        return $this->incidencia?->asignacion?->bodega?->etiqueta
+            ?? $this->asignacionAnterior?->bodega?->etiqueta ?? $this->asignacionNueva?->bodega?->etiqueta ?? $this->refaccion?->bodega?->etiqueta;
     }
 
     public function getFechaIncidenteAttribute()

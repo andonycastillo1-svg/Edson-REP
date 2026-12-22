@@ -32,9 +32,9 @@
                     <select name="bodega_id" id="bodega-cuenta" aria-label="Bodega asignada" class="mt-1 w-full">
                         <option value="">Seleccionar</option>
                         @if($bodegaAsignada?->activo === false)
-                            <option value="{{ $bodegaAsignada->id }}" @selected(old('bodega_id', $usuario->bodega_id) == $bodegaAsignada->id)>{{ $bodegaAsignada->nombre }} (inactiva)</option>
+                            <option value="{{ $bodegaAsignada->id }}" @selected(old('bodega_id', $usuario->bodega_id) == $bodegaAsignada->id)>{{ $bodegaAsignada->etiqueta }} (inactiva)</option>
                         @endif
-                        @foreach($bodegas as $bodega)<option value="{{ $bodega->id }}" @selected((string) old('bodega_id', $usuario->bodega_id) === (string) $bodega->id)>{{ $bodega->nombre }}</option>@endforeach
+                        @foreach($bodegas as $bodega)<option value="{{ $bodega->id }}" @selected((string) old('bodega_id', $usuario->bodega_id) === (string) $bodega->id)>{{ $bodega->etiqueta }}</option>@endforeach
                     </select>
                     <span class="mt-1 block text-xs font-normal">Obligatoria para el ámbito Operador.</span>
                 </label>

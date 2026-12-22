@@ -1,6 +1,6 @@
 <x-sistema.pagina :titulo="'Despacho regional #'.$fila->id" :volver="route('flujo.despachos.index')">
     <dl class="flujo-dato">
-        <div><dt>Origen y destino</dt><dd>{{ $fila->bodega?->nombre }} → {{ $fila->destino?->nombre }} · {{ $fila->region?->nombre }}</dd></div>
+        <div><dt>Origen y destino</dt><dd>{{ $fila->bodega?->etiqueta }} → {{ $fila->destino?->etiqueta }} · {{ $fila->region?->nombre }}</dd></div>
         <div><dt>Enviado por</dt><dd>{{ $fila->emisor?->name }} · {{ $fila->enviado_en->format('d/m/Y H:i') }}</dd></div>
         <div><dt>Recepción física</dt><dd>{{ $fila->recibido_en ? $fila->receptor?->name.' · '.$fila->recibido_en->format('d/m/Y H:i') : 'En tránsito' }}</dd></div>
         @if($fila->observaciones)<div><dt>Observaciones</dt><dd>{{ $fila->observaciones }}</dd></div>@endif

@@ -25,7 +25,7 @@
                             @if($regiones->isNotEmpty())<span class="block text-xs">Regiones activas: {{ $regiones->join(', ') }}.</span>@endif
                         </label>
                         @if($bodega)
-                            <p class="self-center text-sm"><strong>Bodega principal:</strong> {{ $bodega->nombre }}</p>
+                            <p class="self-center text-sm"><strong>Bodega principal:</strong> {{ $bodega->etiqueta }}</p>
                         @else
                             <label class="ui-label">Nombre de la bodega principal
                                 <input name="bodega" value="{{ old('bodega') }}" maxlength="100" class="ui-input mt-1" required>
@@ -65,7 +65,7 @@
                     <dl class="grid gap-3 sm:grid-cols-2">
                         <div><dt class="font-semibold">Empresa</dt><dd>{{ $general['empresa'] ?? 'Pendiente' }}</dd></div>
                         <div><dt class="font-semibold">Moneda y zona horaria</dt><dd>{{ $general['moneda'] ?? 'Pendiente' }} · {{ $general['zona_horaria'] ?? 'Pendiente' }}</dd></div>
-                        <div><dt class="font-semibold">Bodega principal</dt><dd>{{ $bodega?->nombre }}</dd></div>
+                        <div><dt class="font-semibold">Bodega principal</dt><dd>{{ $bodega?->etiqueta }}</dd></div>
                         <div><dt class="font-semibold">Regiones activas</dt><dd>{{ $regiones->join(', ') }}</dd></div>
                     </dl>
                     <p class="text-sm">Usa los pasos anteriores para corregir los datos antes de finalizar.</p>

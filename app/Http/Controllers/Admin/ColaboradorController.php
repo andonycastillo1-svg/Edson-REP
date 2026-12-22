@@ -10,6 +10,7 @@ use App\Sistema\ConsultaCampos;
 use App\Sistema\Presentacion;
 use App\Models\AlertaReemplazo;
 use App\Models\AsignacionInventario;
+use App\Models\Bodega;
 use App\Models\Colaborador;
 use App\Models\IncidenciaInventario;
 use App\Services\AsignacionVidaUtilService;
@@ -278,7 +279,7 @@ class ColaboradorController extends Controller
                 'producto' => $a->producto->nombre ?? '—',
                 'url' => $mostrarDetalle && app(AccesoCustodia::class)->puedeVer($usuario, $a) ? route('admin.asignaciones.articulo', $a) : null,
                 'producto_codigo' => $a->producto_codigo,
-                'bodega' => $a->bodega->nombre ?? '—',
+                'bodega' => $a->bodega->etiqueta ?? '—',
                 'cantidad' => $a->cantidad_asignada,
                 'cantidad_entregada' => $puedeHistorial
                     ? ($a->movimientoInicial?->cantidad ?? $a->cantidad_asignada + $retornos->sum('cantidad')
@@ -377,7 +378,7 @@ class ColaboradorController extends Controller
                     'id' => $incidencia->id,
                     'producto_codigo' => $incidencia->asignacion->producto_codigo,
                     'producto' => $incidencia->asignacion->producto?->nombre,
-                    'bodega' => $incidencia->asignacion->bodega?->nombre,
+                    'bodega' => $incidencia->asignacion->bodega?->etiqueta,
                     'cantidad' => $incidencia->cantidad,
                     'fecha_asignacion' => $incidencia->asignacion->fecha?->format('d/m/Y'),
                     'fecha_incidente' => $incidencia->ocurrio_en?->format('d/m/Y H:i'),
@@ -570,6 +571,7 @@ class ColaboradorController extends Controller
                 'p.nombre as producto_nombre',
                 'p.descripcion as producto_descripcion',
                 'b.nombre as bodega_nombre',
+                'b.ubicacion as bodega_ubicacion',
             ])
             ->orderByDesc(Schema::hasColumn($tablaProductosVehiculo, 'fecha') ? 'vp.fecha' : 'vp.id')
             ->get();
@@ -604,7 +606,7 @@ class ColaboradorController extends Controller
                 'id' => $row->id ?? null,
                 'producto_codigo' => $row->producto_codigo ?? '—',
                 'producto' => $row->producto_descripcion ?: ($row->producto_nombre ?: ($row->producto_codigo ?? '—')),
-                'bodega' => $row->bodega_nombre ?? '—',
+                'bodega' => Bodega::formatearEtiqueta($row->bodega_nombre, $row->bodega_ubicacion) ?? '—',
                 'cantidad' => $cantidad,
                 'costo_unitario' => (float) $costoUnitario,
                 'total' => (float) $total,

@@ -204,7 +204,7 @@ class SeguridadController extends Controller
         $operaRequerimientos = $bodegaPrincipal && DB::table('bodega_usuario_operativa')->where('user_id', $usuario->id)
             ->where('bodega_id', $bodegaPrincipal->id)->where('opera_requerimientos', true)->exists();
         $titulares = User::where('acceso_activo', true)->whereHas('role', fn ($rol) => $rol->where('activo', true))->whereKeyNot($usuario->id)->orderBy('name')->get(['id', 'name']);
-        $referenciasInactivas = Bodega::whereKey($bodegasOperativas)->where('activo', false)->pluck('nombre')
+        $referenciasInactivas = Bodega::whereKey($bodegasOperativas)->where('activo', false)->get(['nombre', 'ubicacion'])->pluck('etiqueta')
             ->merge(Region::whereKey([...$regionesOperativas, ...$referenciasCoordinacion])->where('activa', false)->pluck('nombre'));
         $delegaciones = DelegacionOperativa::with('titular', 'autorizador', 'regiones', 'bodegas')->where('sustituto_id', $usuario->id)
             ->latest('id')->paginate(10)->withQueryString();
