@@ -37,11 +37,19 @@
     @endif
 
     <x-sistema.panel titulo="Existencias disponibles">
+        <dl aria-label="Totales de la selección" class="mb-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            @foreach(['nuevos' => 'Total nuevos', 'usados' => 'Total usados', 'total' => 'Total disponible'] as $clave => $etiqueta)
+                <div class="flex items-baseline gap-2">
+                    <dt>{{ $etiqueta }}</dt>
+                    <dd class="font-semibold tabular-nums">{{ $totales->$clave }}</dd>
+                </div>
+            @endforeach
+        </dl>
         <div class="ui-table-scroll" role="region" aria-label="Existencias disponibles" tabindex="0">
             <table class="ui-table min-w-[610px]">
                 <thead><tr>
                     @foreach($columnas as $clave => $etiqueta)
-                        <th scope="col" @if($orden === $clave) aria-sort="{{ $direccion === 'asc' ? 'ascending' : 'descending' }}" @endif>
+                        <th scope="col" class="whitespace-nowrap" @if($orden === $clave) aria-sort="{{ $direccion === 'asc' ? 'ascending' : 'descending' }}" @endif>
                             <a class="flujo-enlace" href="{{ route('inventario-general.index', array_replace($filtros, [
                                 'orden' => $clave, 'direccion' => $orden === $clave && $direccion === 'asc' ? 'desc' : 'asc',
                             ])) }}">
@@ -57,10 +65,22 @@
                                 <a class="flujo-enlace" href="{{ route('inventario-general.index', ['producto_codigo' => $fila->codigo, 'orden' => 'bodega']) }}"
                                    aria-label="{{ $fila->codigo }} en todas las bodegas">{{ $fila->codigo }}</a>
                             </th>
-                            <td>{{ $fila->producto }}</td><td>{{ $fila->bodega }}</td>
-                            <td>{{ $fila->nuevos }}</td><td>{{ $fila->usados }}</td><td class="font-semibold">{{ $fila->total }}</td></tr>
+                            <td class="min-w-36">{{ $fila->producto }}</td>
+                            @foreach($bodegasVisibles as $bodega)
+                                @php($saldo = $fila->bodegas[$bodega->id] ?? null)
+                                <td class="whitespace-nowrap">
+                                    <div class="flex flex-col items-start gap-1">
+                                        <x-ui.estado variante="informacion">Nuevos {{ $saldo->nuevos ?? 0 }}</x-ui.estado>
+                                        <x-ui.estado>Usados {{ $saldo->usados ?? 0 }}</x-ui.estado>
+                                    </div>
+                                </td>
+                            @endforeach
+                            <td>{{ $fila->nuevos }}</td>
+                            <td>{{ $fila->usados }}</td>
+                            <td class="font-semibold">{{ $fila->total }}</td>
+                        </tr>
                     @empty
-                        <tr><td colspan="6"><p class="ui-empty-state">No hay existencias disponibles para esta selección.</p></td></tr>
+                        <tr><td colspan="{{ count($columnas) }}"><p class="ui-empty-state">No hay existencias disponibles para esta selección.</p></td></tr>
                     @endforelse
                 </tbody>
             </table>
