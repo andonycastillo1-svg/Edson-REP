@@ -39,8 +39,8 @@
                                     <small class="block font-normal">Compras para el consolidado {{ $facturasPorProducto[$necesidad->producto_codigo]->map(fn ($factura) => ($factura->no_factura ?? $factura->no_pedido).' ('.$factura->cantidad.')')->implode(', ') }}</small>
                                 @endif
                                 @include('flujo.fotos-requerimiento', ['fotos' => $necesidad->fotos])
-                                @if($editar && $consolidado->captura_directa && config('flujo.evidencia_por_costo'))
-                                    <label class="ui-label mt-2">Adjuntar foto
+                                @if($editar && config('flujo.evidencia_por_costo'))
+                                    <label class="ui-label mt-2">{{ isset($evidenciaPendiente['fotos'][$necesidad->id]) ? 'Adjuntar foto requerida' : 'Adjuntar foto' }}
                                         <input class="ui-input mt-1" type="file" name="fotos_ajuste[{{ $necesidad->id }}]" accept="image/jpeg,image/png,image/webp">
                                     </label>
                                 @endif
@@ -69,7 +69,7 @@
                     <textarea name="nota" class="ui-input mt-1" required rows="2" maxlength="4000">{{ $recuperar ? old('nota') : '' }}</textarea>
                 </label>
             </div>
-            <button class="ui-btn-primary">Guardar ajustes</button>
+            <button class="ui-btn-primary">{{ config('flujo.evidencia_por_costo') ? 'Guardar ajustes y fotos' : 'Guardar ajustes' }}</button>
         @endif
     </form>
 </details>

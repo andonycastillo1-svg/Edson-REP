@@ -9,9 +9,9 @@
 
 ### Fotografías y costos
 
-La referencia para decidir si se exige evidencia es el precio unitario de la factura más reciente del producto. Una solicitud superior al umbral inicial de **Q200** requiere una foto del artículo existente. Q200 exactos cumplen el umbral. En coordinación se valida la evidencia del colaborador y producto correspondiente.
+La referencia es el precio unitario de la factura más reciente del producto. Supervisión y coordinación exigen una foto del artículo si el costo supera el límite configurado o es desconocido. La foto es opcional para un costo conocido igual o inferior al límite.
 
-Si el producto carece de costo acreditado, se puede registrar la inspección. Para aprobarla, registra la factura correspondiente o utiliza **Autorizar aprobación con costo sin acreditar** y documenta el motivo. Ese permiso se concede individualmente y la aprobación guarda los artículos afectados y la justificación.
+Para aprobar un producto sin costo histórico basta con su fotografía, sin factura ni excepción. En un consolidado pendiente, coordinación puede adjuntar las fotos faltantes desde **Por colaborador** y seleccionar **Guardar ajustes y fotos**.
 
 Las fotos sirven en el detalle de inspección, el consolidado y el seguimiento. Los archivos nuevos se guardan en el disco privado `documentos`, con usuario y fecha de carga. Cada consulta verifica el permiso y el alcance del registro.
 
@@ -69,7 +69,7 @@ Ejemplo de las capturas. El requerimiento de la región Norte contiene dos arnes
 | `flujo.seguimiento` | Consultar solicitudes dentro del alcance de inspección o consolidación |
 | `flujo.indicadores` | Consultar indicadores con el alcance de seguimiento |
 | `flujo.fotografias` | Ver evidencias de inspecciones o consolidados autorizados. Hereda la lectura de inspecciones |
-| `flujo.evidencia_excepcion` | Justificar una aprobación con costo pendiente. Requiere poder aprobar el consolidado |
+| `flujo.evidencia_excepcion` | Permiso histórico conservado en el catálogo. La aprobación usa el permiso habitual de coordinación |
 | `compras.recibir` | Recibir unidades de una factura o pedido de central |
 | `compras.programar` | Reprogramar recepciones de compras autorizadas |
 | `despachos.consultar` | Consultar despachos de las regiones y bodegas relacionadas |

@@ -1546,6 +1546,15 @@ class FlujoOperativoTest extends TestCase
         $this->actingAs($this->ajeno)->get($foto)->assertNotFound();
         $this->actingAs($this->coordinador)->get($foto)->assertOk();
         $this->get(route('flujo.consolidados.show', $consolidado))->assertOk()->assertSee('Aprobar consolidado');
+        $ajustes = app(\App\Sistema\Ajustes::class);
+        $general = $ajustes->general();
+        $ajustes->guardar('general', [...$general, 'foto_limite' => 199.99], 'parametros');
+        $this->postJson(route('flujo.consolidados.transicion', [$consolidado, 'aprobar']), [
+            'version' => $consolidado->eventos()->max('id'),
+        ])->assertUnprocessable()->assertJsonPath('errors.fotos_ajuste.0', 'Faltan fotografías de COL-001 · P-002.');
+        $this->assertSame('enviado', $consolidado->refresh()->estado);
+        $ajustes->guardar('general', $general, 'parametros');
+
         Colaborador::create(['codigo' => 'COL-003', 'nombre' => 'Persona omitida', 'puesto' => 'Operación', 'estado' => 'Activo', 'region_id' => $this->norte->id]);
         $ajuste = [
             'version' => $consolidado->eventos()->max('id'), 'colaborador_codigo' => 'COL-003', 'producto_codigo' => 'P-001',
@@ -1558,6 +1567,7 @@ class FlujoOperativoTest extends TestCase
         $this->assertSame(5, (int) $consolidado->lineas()->where('producto_codigo', 'P-001')->value('cantidad'));
         $this->assertCount(1, $this->central->notifications()->get()->where('data.tipo', 'consolidado_aprobado'));
 
+        $ajustes->guardar('general', [...$general, 'foto_limite' => 200.01], 'parametros');
         $segunda = $this->datosInspeccion();
         $segunda['region_id'] = $this->sur->id;
         $segunda['colaborador_codigo'] = 'COL-002';
@@ -1582,20 +1592,74 @@ class FlujoOperativoTest extends TestCase
         $this->get(route('flujo.seguimiento.indicadores'))->assertOk()->assertSee('En coordinación');
     }
 
-    public function test_costo_desconocido_requiere_excepcion_autorizada_y_auditada(): void
+    public function test_supervision_exige_foto_sin_costo_y_coordinacion_acepta_la_evidencia(): void
     {
         config(['flujo.coordinacion_directa' => true, 'flujo.evidencia_por_costo' => true]);
-        $this->actingAs($this->supervisor)->post(route('flujo.inspecciones.store'), $this->datosInspeccion())
-            ->assertSessionHasNoErrors();
+        $captura = route('flujo.inspecciones.store');
+        $datos = $this->datosInspeccion();
+        $this->actingAs($this->supervisor)->postJson($captura, $datos)
+            ->assertUnprocessable()->assertJsonValidationErrors('fotos_producto.'.$this->articulo);
+        $this->post($captura, $datos + ['fotos_producto' => [$this->articulo => UploadedFile::fake()->image('arnes-sin-costo.jpg')]])
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $inspeccion = Inspeccion::sole();
         $consolidado = Consolidado::sole();
-        $ruta = route('flujo.consolidados.transicion', [$consolidado, 'aprobar']);
-        $datos = ['version' => $consolidado->eventos()->max('id'), 'excepcion_costo' => 'Se documentó la regularización con administración.'];
-        $this->actingAs($this->coordinador)->postJson($ruta, $datos)->assertUnprocessable()->assertJsonValidationErrors('excepcion_costo');
-        $this->permisosNuevos($this->coordinador, ['flujo.evidencia_excepcion']);
-        $this->actingAs($this->coordinador->fresh())->post($ruta, $datos)->assertSessionHasNoErrors();
-        $evento = $consolidado->eventos()->where('accion', 'aprobar')->sole();
-        $this->assertSame(['COL-001 · P-001'], $evento->cambios['excepcion_costo']['productos']);
-        $this->assertSame($datos['excepcion_costo'], $evento->cambios['excepcion_costo']['motivo']);
+        $casco = DB::table('inspeccion_articulos')->insertGetId([
+            'seccion' => 'rescate', 'producto_codigo' => 'P-002', 'etiqueta' => 'Casco', 'maximo' => 0, 'activo' => true,
+        ]);
+        $editar = route('flujo.inspecciones.update', $inspeccion);
+        $version = $consolidado->eventos()->max('id');
+        $this->patchJson($editar, ['version' => $version, 'cantidades' => [$this->articulo => 2, $casco => 1]])
+            ->assertUnprocessable()->assertJsonValidationErrors('fotos_producto.'.$casco);
+        $this->patch($editar, ['version' => $version, 'cantidades' => [$this->articulo => 2]])
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $detalle = route('flujo.consolidados.show', $consolidado);
+        $this->actingAs($this->coordinador)->get($detalle)->assertOk()
+            ->assertSeeText('Costo histórico sin registrar para COL-001 · P-001. En estos casos la fotografía es obligatoria.')
+            ->assertDontSeeText('Adjuntar foto requerida');
+        $this->estado($consolidado, 'aprobar');
+        $this->assertSame('aprobado', $consolidado->refresh()->estado);
+        $this->assertSame($this->coordinador->id, $consolidado->aprobado_por);
+        $this->assertDatabaseCount('compras', 0);
+        $this->assertDatabaseCount('inventarios', 0);
+    }
+
+    public function test_coordinacion_adjunta_fotos_faltantes_en_un_consolidado_existente(): void
+    {
+        $this->actingAs($this->supervisor)->post(route('flujo.inspecciones.store'), $this->datosInspeccion())
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $consolidado = $this->consolidar([Inspeccion::sole()->id], 'Consolidado pendiente de evidencia');
+        $persona = $consolidado->participantes()->sole();
+        $necesidad = $persona->necesidades()->sole();
+        config(['flujo.evidencia_por_costo' => true]);
+
+        $detalle = route('flujo.consolidados.show', $consolidado);
+        $this->actingAs($this->coordinador)->get($detalle)->assertOk()
+            ->assertSeeText('Adjunta fotografías de COL-001 · P-001 antes de aprobar.')
+            ->assertSee('name="fotos_ajuste['.$necesidad->id.']"', false);
+        $this->postJson(route('flujo.consolidados.transicion', [$consolidado, 'aprobar']), [
+            'version' => $consolidado->eventos()->max('id'),
+        ])->assertUnprocessable()->assertJsonPath('errors.fotos_ajuste.0', 'Faltan fotografías de COL-001 · P-001.');
+        $this->assertSame('enviado', $consolidado->refresh()->estado);
+
+        $this->postJson(route('flujo.consolidados.transicion', [$consolidado, 'ajustar']), [
+            'version' => $consolidado->eventos()->max('id'), 'participante_id' => $persona->id,
+            'producto_codigo' => 'P-002', 'cantidad_nueva' => 1, 'nota' => 'Agregar casco.',
+        ])->assertUnprocessable()->assertJsonPath('errors.fotos_ajuste.0', 'Adjunta una foto del artículo actual para COL-001 · P-002.');
+
+        $this->estado($consolidado, 'ajustar', [
+            'participante_id' => $persona->id, 'cantidades' => [$necesidad->id => $necesidad->cantidad],
+            'nota' => 'Se adjunta la evidencia pendiente.',
+            'fotos_ajuste' => [$necesidad->id => UploadedFile::fake()->image('arnes-pendiente.jpg')],
+        ]);
+        $this->assertSame('P-001', $necesidad->fotos()->sole()->producto_codigo);
+        $this->assertSame(1, $necesidad->fresh()->cantidad);
+        $this->get($detalle)->assertOk()->assertDontSeeText('Adjuntar foto requerida');
+        $this->estado($consolidado, 'aprobar');
+        $this->assertSame('aprobado', $consolidado->refresh()->estado);
+        $this->assertDatabaseCount('compras', 0);
+        $this->assertDatabaseCount('inventarios', 0);
     }
 
     public function test_compra_parcial_reintentos_recordatorios_y_saldo_del_proveedor(): void

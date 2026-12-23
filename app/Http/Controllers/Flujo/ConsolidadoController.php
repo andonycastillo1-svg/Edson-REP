@@ -15,7 +15,6 @@ use App\Services\FlujoAcceso;
 use App\Services\EvidenciaRequerimiento;
 use App\Services\DocumentoPrivado;
 use App\Models\FotoInspeccion;
-use App\Sistema\Permisos;
 use App\Services\PlanCompras;
 use App\Services\RegionesCoordinacion;
 use Illuminate\Http\Request;
@@ -165,7 +164,7 @@ class ConsolidadoController extends Controller
 
         $puedeCerrarCompra = $acciones->contains('cerrar') && $this->plan->puedeCerrar($consolidado);
 
-        $evidenciaPendiente = $consolidado->captura_directa && config('flujo.evidencia_por_costo') && $acciones->contains('aprobar')
+        $evidenciaPendiente = config('flujo.evidencia_por_costo') && ($editar || $acciones->contains('aprobar'))
             ? app(EvidenciaRequerimiento::class)->faltantes($consolidado) : ['costos' => [], 'fotos' => []];
 
         return view('flujo.consolidado', compact('consolidado', 'acciones', 'productos', 'vista', 'editar', 'facturas',
@@ -216,14 +215,13 @@ class ConsolidadoController extends Controller
             'version' => ['required', 'integer', 'min:1'],
             'fotos_ajuste' => ['nullable', 'array', 'max:30', Rule::prohibitedIf($accion !== 'ajustar')],
             'fotos_ajuste.*' => EvidenciaRequerimiento::IMAGEN,
-            'excepcion_costo' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $archivos = [];
         try {
             if ($request->hasFile('fotos_ajuste')) {
-                $origen = $this->acceso->consolidados($usuario, $permiso)->findOrFail($consolidado);
-                abort_unless($origen->captura_directa && config('flujo.evidencia_por_costo'), 422);
+                $this->acceso->consolidados($usuario, $permiso)->findOrFail($consolidado);
+                abort_unless(config('flujo.evidencia_por_costo'), 422);
                 foreach ($request->file('fotos_ajuste') as $id => $foto) {
                     $archivos[$id] = $evidencia->guardar($foto, $usuario);
                 }
@@ -278,7 +276,7 @@ class ConsolidadoController extends Controller
                             $regiones = array_intersect($regiones, $this->acceso->regionesRevision($usuario, $fila, 'agregar_colaboradores'));
                         }
                         $cambios['productos'] = $this->detalle->ajustar($fila, $usuario, $datos, collect($regiones));
-                        if ($fila->captura_directa && config('flujo.evidencia_por_costo')) {
+                        if (config('flujo.evidencia_por_costo')) {
                             $this->registrarFotosAjuste($fila, $datos, $archivos);
                             $modificados = collect($cambios['productos'])->filter(fn ($cambio) => ($cambio['nuevo'] ?? 0) > 0)
                                 ->map(fn ($cambio) => $cambio['colaborador'].' · '.$cambio['producto']);
@@ -295,16 +293,10 @@ class ConsolidadoController extends Controller
                     $fila->estado = $destino;
                 }
                 if ($accion === 'aprobar') {
-                    if ($fila->captura_directa && config('flujo.evidencia_por_costo')) {
-                        $faltantes = $evidencia->faltantes($fila);
-                        if ($faltantes['fotos'] !== []) {
-                            throw ValidationException::withMessages(['fotos_ajuste' => 'Faltan fotografías de '.implode(', ', $faltantes['fotos']).'.']);
-                        }
-                        if ($faltantes['costos'] !== []) {
-                            if (!app(Permisos::class)->permite($usuario, 'flujo.evidencia_excepcion') || blank($datos['excepcion_costo'] ?? null)) {
-                                throw ValidationException::withMessages(['excepcion_costo' => 'Acredita el costo mediante la factura o solicita una excepción documentada para '.implode(', ', $faltantes['costos']).'.']);
-                            }
-                            $cambios['excepcion_costo'] = ['productos' => $faltantes['costos'], 'motivo' => $datos['excepcion_costo']];
+                    if (config('flujo.evidencia_por_costo')) {
+                        $fotosFaltantes = $evidencia->faltantes($fila)['fotos'];
+                        if ($fotosFaltantes !== []) {
+                            throw ValidationException::withMessages(['fotos_ajuste' => 'Faltan fotografías de '.implode(', ', $fotosFaltantes).'.']);
                         }
                     }
                     $fila->aprobado_por = $usuario->id;
