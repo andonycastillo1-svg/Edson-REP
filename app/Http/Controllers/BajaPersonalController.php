@@ -48,27 +48,37 @@ class BajaPersonalController extends Controller
 
     public function create(Request $request, Colaborador $colaborador)
     {
-        abort_unless($this->acceso->permiteRecepcion($request->user(), $colaborador), 403);
+        $usuario = $request->user();
+        abort_unless($this->acceso->permiteRecepcion($usuario, $colaborador), 403);
+        $directa = $request->boolean('directa');
+        $bodegasDirectas = $this->acceso->bodegasRecepcionDirecta($usuario);
         $colaborador->load('region');
-        $bodegas = Bodega::activos()->whereKey($this->acceso->bodegasRecepcion($request->user()))->orderBy('nombre')->get();
+        $bodegas = Bodega::activos()->whereKey($directa ? $bodegasDirectas : $this->acceso->bodegasRecepcion($usuario))
+            ->orderBy('nombre')->get();
+        abort_if($directa && $bodegas->isEmpty(), 403);
+        $puedeDirecta = $bodegas->whereIn('id', $bodegasDirectas)->isNotEmpty();
         $articulos = $this->devoluciones->custodia($colaborador);
 
-        return view('bajas.create', compact('colaborador', 'bodegas', 'articulos'));
+        return view('bajas.create', compact('colaborador', 'bodegas', 'articulos', 'directa', 'puedeDirecta'));
     }
 
     public function store(Request $request, Colaborador $colaborador)
     {
         abort_unless($this->acceso->permiteRecepcion($request->user(), $colaborador), 403);
+        $directa = $request->boolean('directa');
         $datos = $this->validar($request, [
+            'directa' => ['sometimes', 'boolean'],
             'bodega_id' => ['required', 'integer', 'min:1'],
             'recibido_en' => ['required', 'date', 'before_or_equal:now'],
             'motivo' => ['nullable', Rule::in(array_keys(BajaPersonal::MOTIVOS))],
             'observaciones' => ['nullable', 'string', 'max:2000'],
             'evidencia' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
-        ]);
-        $baja = $this->devoluciones->recibir($request->user(), $colaborador, $datos);
+        ] + ($directa ? ['confirmar' => ['accepted']] : []));
+        $baja = $this->devoluciones->recibir($request->user(), $colaborador, $datos, directa: $directa);
 
-        return redirect()->route('bajas.show', $baja)->with('success', 'Recepción provisional registrada. La bodega debe verificar los artículos.');
+        return redirect()->route('bajas.show', $baja)->with('success', $directa
+            ? 'Devolución directa registrada y contabilizada.'
+            : 'Recepción provisional registrada. La bodega debe verificar los artículos.');
     }
 
     public function show(Request $request, int $baja)

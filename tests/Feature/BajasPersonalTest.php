@@ -211,6 +211,60 @@ class BajasPersonalTest extends TestCase
         $this->assertSame(1, $this->avisos($this->rrhh));
     }
 
+    public function test_almacenista_confirma_baja_directa_en_su_bodega_una_sola_vez(): void
+    {
+        config(['inventario.seguimiento_unidades' => true]);
+        $persona = $this->persona('QA-DIRECTA');
+        $this->entregar($persona, ['CASCO' => 100, 'GUANTE' => 120, 'LENTE' => 40]);
+        $articulos = $persona->asignaciones()->get()->mapWithKeys(fn ($fila) => [$fila->id => $this->condicion(match ($fila->producto_codigo) {
+            'GUANTE' => 'danado', 'LENTE' => 'sin_retorno', default => 'buen_estado',
+        })])->all();
+        $datos = $this->datos($articulos) + ['directa' => 1, 'confirmar' => 1];
+        $ruta = route('bajas.store', $persona);
+        $formulario = route('bajas.create', [$persona, 'directa' => 1]);
+
+        $this->permisos($this->supervisor, ['bajas.verificar']);
+        $this->actingAs($this->supervisor->fresh())->postJson($ruta, $datos)->assertForbidden();
+        $this->actingAs($this->almacenista->fresh())->get($formulario)->assertForbidden();
+        $this->permisos($this->almacenista, ['bajas.registrar']);
+        $this->almacenista->regionesOperativas()->attach($this->region);
+        DB::table('bodega_usuario_operativa')->insert([
+            'user_id' => $this->almacenista->id, 'bodega_id' => $this->central->id, 'opera_inventario' => false,
+        ]);
+
+        $this->actingAs($this->almacenista->fresh())->get(route('bajas.create', $persona))->assertOk()
+            ->assertSee($formulario);
+        $this->get($formulario)->assertOk()->assertSeeText('Registrar y confirmar devolución')
+            ->assertViewHas('bodegas', fn ($bodegas) => $bodegas->modelKeys() === [$this->destino->id]);
+        $this->postJson($ruta, array_replace($datos, ['bodega_id' => $this->central->id]))->assertForbidden();
+        $this->postJson($ruta, array_diff_key($datos, ['confirmar' => true]))->assertUnprocessable()->assertJsonValidationErrors('confirmar');
+        $this->assertDatabaseCount('bajas_personal', 0);
+
+        $respuesta = $this->post($ruta, $datos)->assertSessionHasNoErrors();
+        $baja = BajaPersonal::sole();
+        $respuesta->assertRedirect(route('bajas.show', $baja));
+        $this->assertSame('verificada', $baja->estado);
+        $this->assertSame('renuncia', $baja->motivo);
+        $this->assertSame($this->almacenista->id, $baja->recibido_por);
+        $this->assertSame($this->almacenista->id, $baja->verificado_por);
+        $this->assertNull($baja->custodia_pendiente);
+        $this->assertSame($articulos, $baja->lineas->pluck('verificacion', 'asignacion_id')->all());
+        $this->assertDatabaseHas('inventarios', ['bodega_id' => $this->destino->id, 'producto_codigo' => 'CASCO', 'stock_tipo' => 'usado', 'cantidad' => 1]);
+        $this->assertDatabaseHas('inventarios', ['bodega_id' => $this->destino->id, 'producto_codigo' => 'GUANTE', 'stock_tipo' => 'danado', 'cantidad' => 1]);
+        $this->assertDatabaseMissing('inventarios', ['bodega_id' => $this->destino->id, 'producto_codigo' => 'LENTE']);
+        $movimientos = DB::table('asignacion_movimientos')->where('grupo_devolucion', $baja->grupo);
+        $this->assertGreaterThan(0, (clone $movimientos)->where('estado_devolucion', 'buen_estado')->sole()->vida_restante_segundos);
+        $this->assertDatabaseCount('incidencias_inventario', 2);
+        $this->assertSame(0, $persona->asignaciones()->custodiaAbierta()->count());
+
+        $this->postJson($ruta, $datos)->assertForbidden();
+        $this->postJson(route('bajas.verificar', $baja), $datos)->assertUnprocessable();
+        $this->assertSame(3, $movimientos->count());
+        $this->assertDatabaseCount('bajas_personal', 1);
+        $this->assertSame(1, $this->avisos($this->rrhh));
+        $this->actingAs($this->rrhh->fresh())->get(route('bajas.show', $baja))->assertOk()->assertSeeText('Renuncia');
+    }
+
     public function test_inventario_general_requiere_consulta_y_exportacion_independientes_y_excluye_danos(): void
     {
         config(['inventario.seguimiento_unidades' => false]);
@@ -262,6 +316,28 @@ class BajasPersonalTest extends TestCase
         $this->assertDatabaseMissing('inventarios', ['bodega_id' => $this->destino->id]);
         $this->assertDatabaseCount('asignacion_movimientos', 2);
         $this->assertDatabaseCount('incidencias_inventario', 0);
+        $this->assertSame(0, $this->avisos($this->rrhh));
+    }
+
+    public function test_baja_directa_revierte_el_expediente_y_el_ingreso_si_falla_una_linea(): void
+    {
+        config(['inventario.seguimiento_unidades' => true]);
+        $persona = $this->persona('QA-DIRECTA-FALLO');
+        $this->entregar($persona, ['CASCO' => 100, 'LENTE' => 40]);
+        $this->permisos($this->almacenista, ['bajas.registrar']);
+        $this->almacenista->regionesOperativas()->attach($this->region);
+        $articulos = $persona->asignaciones()->get()->mapWithKeys(fn ($fila) => [$fila->id => $this->condicion('buen_estado')])->all();
+        DB::table('inventario_existencias')->where('producto_codigo', 'LENTE')->update(['condicion' => 'nuevo']);
+
+        $this->actingAs($this->almacenista->fresh())->postJson(route('bajas.store', $persona), $this->datos($articulos) + [
+            'directa' => 1, 'confirmar' => 1, 'evidencia' => UploadedFile::fake()->create('recepcion.pdf', 2, 'application/pdf'),
+        ])->assertUnprocessable()->assertJsonValidationErrors('stock');
+        $this->assertDatabaseCount('bajas_personal', 0);
+        $this->assertDatabaseCount('bajas_personal_lineas', 0);
+        $this->assertDatabaseCount('asignacion_movimientos', 2);
+        $this->assertDatabaseMissing('inventarios', ['bodega_id' => $this->destino->id]);
+        $this->assertSame(2, $persona->asignaciones()->custodiaAbierta()->count());
+        $this->assertSame([], Storage::disk('documentos')->allFiles('bajas/recepciones'));
         $this->assertSame(0, $this->avisos($this->rrhh));
     }
 

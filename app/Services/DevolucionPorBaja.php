@@ -47,9 +47,11 @@ class DevolucionPorBaja
         }
     }
 
-    public function recibir(User $usuario, Colaborador $colaborador, array $datos): BajaPersonal
+    public function recibir(User $usuario, Colaborador $colaborador, array $datos, bool $directa = false): BajaPersonal
     {
         abort_unless($this->acceso->permiteRecepcion($usuario, $colaborador), 403);
+        $bodegaId = (int) $datos['bodega_id'];
+        abort_if($directa && !in_array($bodegaId, $this->acceso->bodegasRecepcionDirecta($usuario), true), 403);
         $archivo = $datos['evidencia'] ?? null;
         $evidencia = $archivo instanceof UploadedFile ? [
             'ruta' => DocumentoPrivado::guardar($archivo, 'bajas/recepciones'),
@@ -57,13 +59,14 @@ class DevolucionPorBaja
         ] : null;
 
         try {
-            return DB::transaction(function () use ($usuario, $colaborador, $datos, $evidencia) {
-                app(VigenciaOperativa::class)->bodegas([$datos['bodega_id']]);
+            return DB::transaction(function () use ($usuario, $colaborador, $datos, $evidencia, $directa, $bodegaId) {
+                app(VigenciaOperativa::class)->bodegas([$bodegaId]);
                 $persona = Colaborador::whereKey($colaborador->codigo)->lockForUpdate()->firstOrFail();
                 BajaPersonal::protegerCustodia($persona->codigo);
-                $cuenta = $usuario->fresh();
+                $cuenta = $directa ? User::whereKey($usuario->id)->lockForUpdate()->firstOrFail() : $usuario->fresh();
+                $bodegas = $directa ? $this->acceso->bodegasRecepcionDirecta($cuenta, bloquear: true) : $this->acceso->bodegasRecepcion($cuenta);
                 abort_unless($this->acceso->permiteRecepcion($cuenta, $persona)
-                    && in_array((int) $datos['bodega_id'], $this->acceso->bodegasRecepcion($cuenta), true), 403);
+                    && in_array($bodegaId, $bodegas, true), 403);
 
                 $custodia = $this->custodia($persona, bloquear: true);
                 $recibida = Carbon::parse($datos['recibido_en']);
@@ -74,20 +77,25 @@ class DevolucionPorBaja
 
                 $baja = BajaPersonal::create([
                     'grupo' => (string) Str::uuid(), 'colaborador_codigo' => $persona->codigo, 'region_id' => $persona->region_id,
-                    'custodia_pendiente' => $persona->codigo, 'bodega_id' => $datos['bodega_id'], 'recibido_por' => $usuario->id,
+                    'custodia_pendiente' => $persona->codigo, 'bodega_id' => $bodegaId, 'recibido_por' => $usuario->id,
                     'recibido_en' => $recibida, 'motivo' => $datos['motivo'] ?? null, 'observaciones' => $datos['observaciones'] ?? null,
                     'evidencia' => $evidencia, 'estado' => 'pendiente',
                 ]);
 
+                $lineas = collect();
                 foreach ($custodia as $fila) {
-                    $baja->lineas()->create([
+                    $lineas->put($fila->id, $baja->lineas()->create([
                         'asignacion_id' => $fila->id, 'cantidad' => $fila->cantidad_asignada,
                         'recepcion' => $this->clasificar($datos['articulos'][$fila->id]),
                         'custodia' => $this->datosCustodia($fila, $recibida),
-                    ]);
+                    ]));
                 }
 
-                $this->auditoria->registrar('bajas', 'recibir', $baja->id, null, ['bodega_id' => $baja->bodega_id, 'region_id' => $baja->region_id]);
+                $this->auditoria->registrar('bajas', 'recibir', $baja->id, null,
+                    ['bodega_id' => $baja->bodega_id, 'region_id' => $baja->region_id] + ($directa ? ['directa' => true] : []));
+                if ($directa) {
+                    $this->confirmar($baja, $usuario, $custodia, $lineas, $lineas->map->recepcion);
+                }
 
                 return $baja;
             }, 3);
@@ -126,24 +134,29 @@ class DevolucionPorBaja
                 throw ValidationException::withMessages(['justificacion' => 'Justifica las diferencias respecto de la recepción provisional.']);
             }
 
-            $fecha = now();
-            foreach ($custodia as $fila) {
-                $linea = $lineas[$fila->id];
-                $verificacion = $clasificaciones[$fila->id];
-                $incidencias = $this->resolverLinea($registro, $fila, $linea, $usuario, $verificacion, $fecha);
-                $linea->update(['verificacion' => $verificacion, 'incidencias' => $incidencias]);
-            }
-            $registro->update([
-                'estado' => 'verificada', 'custodia_pendiente' => null, 'verificado_en' => $fecha,
-                'verificado_por' => $usuario->id, 'justificacion' => $datos['justificacion'] ?? null,
-            ]);
-            $this->auditoria->registrar('bajas', 'verificar', $registro->id, ['estado' => 'pendiente'], [
-                'estado' => 'verificada', 'bodega_id' => $registro->bodega_id, 'grupo' => $registro->grupo,
-            ]);
-            DB::afterCommit(fn () => app(NotificacionService::class)->safeAction(
-                fn (NotificacionService $servicio) => $servicio->notificarBajaVerificada($registro, $usuario)
-            ));
+            $this->confirmar($registro, $usuario, $custodia, $lineas, $clasificaciones, $datos['justificacion'] ?? null);
         }, 3);
+    }
+
+    private function confirmar(BajaPersonal $registro, User $usuario, Collection $custodia, Collection $lineas, Collection $clasificaciones, ?string $justificacion = null): void
+    {
+        $fecha = now();
+        foreach ($custodia as $fila) {
+            $linea = $lineas[$fila->id];
+            $verificacion = $clasificaciones[$fila->id];
+            $incidencias = $this->resolverLinea($registro, $fila, $linea, $usuario, $verificacion, $fecha);
+            $linea->update(['verificacion' => $verificacion, 'incidencias' => $incidencias]);
+        }
+        $registro->update([
+            'estado' => 'verificada', 'custodia_pendiente' => null, 'verificado_en' => $fecha,
+            'verificado_por' => $usuario->id, 'justificacion' => $justificacion,
+        ]);
+        $this->auditoria->registrar('bajas', 'verificar', $registro->id, ['estado' => 'pendiente'], [
+            'estado' => 'verificada', 'bodega_id' => $registro->bodega_id, 'grupo' => $registro->grupo,
+        ]);
+        DB::afterCommit(fn () => app(NotificacionService::class)->safeAction(
+            fn (NotificacionService $servicio) => $servicio->notificarBajaVerificada($registro, $usuario)
+        ));
     }
 
     private function datosCustodia(AsignacionInventario $fila, Carbon $fecha): array
