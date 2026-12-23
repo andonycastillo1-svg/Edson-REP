@@ -29,10 +29,15 @@
         ];
     @endphp
     @if($evidenciaPendiente['costos'] !== [])
-        <p class="ui-alert ui-alert-info">Costo histórico sin registrar para {{ implode(', ', $evidenciaPendiente['costos']) }}. Puedes aprobar con estos costos pendientes.</p>
+        <p class="ui-alert ui-alert-info">Costo histórico sin registrar para {{ implode(', ', $evidenciaPendiente['costos']) }}. En estos casos la fotografía es obligatoria.</p>
     @endif
     @if($evidenciaPendiente['fotos'] !== [])
-        <p class="ui-alert-warning">Adjunta fotografías de {{ implode(', ', $evidenciaPendiente['fotos']) }} antes de aprobar.</p>
+        <p class="ui-alert-warning">
+            Adjunta fotografías de {{ implode(', ', $evidenciaPendiente['fotos']) }} antes de aprobar.
+            @if($editar)
+                Puedes guardarlas en la vista <strong>Por colaborador</strong> sin cambiar las cantidades.
+            @endif
+        </p>
     @endif
     <dl class="flujo-dato">
         <div><dt>Estado</dt><dd>@include('flujo.estado', ['estado' => $consolidado->estado])</dd></div>

@@ -9,9 +9,9 @@
 
 ### Fotografías y costos
 
-La referencia para decidir si se exige evidencia es el precio unitario de la factura más reciente del producto. Una solicitud superior al umbral inicial de **Q200** requiere una foto del artículo existente. Q200 exactos cumplen el umbral. En coordinación se valida la evidencia del colaborador y producto correspondiente.
+La referencia es el precio unitario de la factura más reciente del producto. Supervisión y coordinación exigen una foto del artículo si el costo supera el límite configurado o es desconocido. La foto es opcional para un costo conocido igual o inferior al límite.
 
-Si un producto carece de costo histórico, el consolidado muestra un aviso informativo y se puede aprobar con ese costo pendiente. Se siguen exigiendo fotos para los productos con costo conocido superior al límite configurado.
+Para aprobar un producto sin costo histórico basta con su fotografía, sin factura ni excepción. En un consolidado pendiente, coordinación puede adjuntar las fotos faltantes desde **Por colaborador** y seleccionar **Guardar ajustes y fotos**.
 
 Las fotos sirven en el detalle de inspección, el consolidado y el seguimiento. Los archivos nuevos se guardan en el disco privado `documentos`, con usuario y fecha de carga. Cada consulta verifica el permiso y el alcance del registro.
 

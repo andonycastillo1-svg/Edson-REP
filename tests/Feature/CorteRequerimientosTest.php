@@ -62,6 +62,12 @@ class CorteRequerimientosTest extends TestCase
         $anterior = $this->inspeccion($this->centro, 12);
         $omitir = $this->inspeccion($this->norte, 13);
         $posterior = $this->inspeccion($this->sur, 1);
+        foreach ([$norte, $centro, $sur, $anterior] as $inspeccion) {
+            $inspeccion->fotos()->create([
+                'ruta' => 'inspecciones/casco-'.$inspeccion->id.'.jpg', 'nombre' => 'casco.jpg',
+                'producto_codigo' => 'EPP-01', 'cargada_por' => $this->supervisor->id, 'cargada_en' => now(),
+            ]);
+        }
 
         $this->actingAs($this->central);
         $this->get(route('flujo.inspecciones.index'))->assertOk()->assertSee('Nuevo corte')->assertSee('Historial de cortes');

@@ -34,7 +34,7 @@ class EvidenciaRequerimiento
 
     public function exigeFoto(mixed $costo): bool
     {
-        return $costo !== null && (int) round((float) $costo * 100) > (int) round((float) $this->limite() * 100);
+        return $costo === null || (int) round((float) $costo * 100) > (int) round((float) $this->limite() * 100);
     }
 
     public function guardar(UploadedFile $archivo, User $actor, ?string $codigo = null): array
@@ -58,10 +58,12 @@ class EvidenciaRequerimiento
             $fotos = $inspecciones->get($persona->colaborador_codigo, collect())->flatMap->fotos;
             foreach ($persona->necesidades->where('cantidad', '>', 0) as $fila) {
                 $costo = $costos->get($fila->producto_codigo);
+                $referencia = $persona->colaborador_codigo.' · '.$fila->producto_codigo;
                 if ($costo === null) {
-                    $resultado['costos'][] = $persona->colaborador_codigo.' · '.$fila->producto_codigo;
-                } elseif ($this->exigeFoto($costo) && $fila->fotos->isEmpty() && !$fotos->contains('producto_codigo', $fila->producto_codigo)) {
-                    $resultado['fotos'][] = $persona->colaborador_codigo.' · '.$fila->producto_codigo;
+                    $resultado['costos'][] = $referencia;
+                }
+                if ($this->exigeFoto($costo) && $fila->fotos->isEmpty() && !$fotos->contains('producto_codigo', $fila->producto_codigo)) {
+                    $resultado['fotos'][$fila->id] = $referencia;
                 }
             }
         }
