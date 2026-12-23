@@ -46,6 +46,16 @@ class AccesoBajas
             && $this->receptibles($usuario)->whereKey($colaborador->codigo)->exists();
     }
 
+    public function bodegasRecepcionDirecta(User $usuario, bool $bloquear = false): array
+    {
+        if ($usuario->rolOperativo() !== 2 || !$this->permisos->permite($usuario, 'bajas.registrar')
+            || !$this->permisos->permite($usuario, 'bajas.verificar')) {
+            return [];
+        }
+
+        return $this->bodegasVerificacion($usuario, $bloquear);
+    }
+
     private function bodegasVerificacion(User $usuario, bool $bloquear = false): array
     {
         $bodegas = $this->inventario->propias($usuario, $bloquear);
