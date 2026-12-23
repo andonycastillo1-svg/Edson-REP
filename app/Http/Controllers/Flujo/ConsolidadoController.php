@@ -15,7 +15,6 @@ use App\Services\FlujoAcceso;
 use App\Services\EvidenciaRequerimiento;
 use App\Services\DocumentoPrivado;
 use App\Models\FotoInspeccion;
-use App\Sistema\Permisos;
 use App\Services\PlanCompras;
 use App\Services\RegionesCoordinacion;
 use Illuminate\Http\Request;
@@ -216,7 +215,6 @@ class ConsolidadoController extends Controller
             'version' => ['required', 'integer', 'min:1'],
             'fotos_ajuste' => ['nullable', 'array', 'max:30', Rule::prohibitedIf($accion !== 'ajustar')],
             'fotos_ajuste.*' => EvidenciaRequerimiento::IMAGEN,
-            'excepcion_costo' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $archivos = [];
@@ -296,15 +294,9 @@ class ConsolidadoController extends Controller
                 }
                 if ($accion === 'aprobar') {
                     if ($fila->captura_directa && config('flujo.evidencia_por_costo')) {
-                        $faltantes = $evidencia->faltantes($fila);
-                        if ($faltantes['fotos'] !== []) {
-                            throw ValidationException::withMessages(['fotos_ajuste' => 'Faltan fotografías de '.implode(', ', $faltantes['fotos']).'.']);
-                        }
-                        if ($faltantes['costos'] !== []) {
-                            if (!app(Permisos::class)->permite($usuario, 'flujo.evidencia_excepcion') || blank($datos['excepcion_costo'] ?? null)) {
-                                throw ValidationException::withMessages(['excepcion_costo' => 'Acredita el costo mediante la factura o solicita una excepción documentada para '.implode(', ', $faltantes['costos']).'.']);
-                            }
-                            $cambios['excepcion_costo'] = ['productos' => $faltantes['costos'], 'motivo' => $datos['excepcion_costo']];
+                        $fotosFaltantes = $evidencia->faltantes($fila)['fotos'];
+                        if ($fotosFaltantes !== []) {
+                            throw ValidationException::withMessages(['fotos_ajuste' => 'Faltan fotografías de '.implode(', ', $fotosFaltantes).'.']);
                         }
                     }
                     $fila->aprobado_por = $usuario->id;

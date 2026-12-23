@@ -5,11 +5,6 @@
                   data-confirmar="¿Aprobar este consolidado con las cantidades guardadas?">
                 @csrf
                 <input type="hidden" name="version" value="{{ $consolidado->eventos->max('id') }}">
-                @if($evidenciaPendiente['costos'] !== [] && app(\App\Sistema\Permisos::class)->permite(auth()->user(), 'flujo.evidencia_excepcion'))
-                    <label class="ui-label">Motivo de excepción por costo pendiente
-                        <input class="ui-input mt-1" name="excepcion_costo" maxlength="1000" required>
-                    </label>
-                @endif
                 <x-ui.accion type="submit" variante="primaria">Aprobar consolidado</x-ui.accion>
             </form>
         @endif
@@ -34,7 +29,7 @@
         ];
     @endphp
     @if($evidenciaPendiente['costos'] !== [])
-        <p class="ui-alert-warning">Costo pendiente para {{ implode(', ', $evidenciaPendiente['costos']) }}. Registra la factura correspondiente o documenta una excepción autorizada.</p>
+        <p class="ui-alert ui-alert-info">Costo histórico sin registrar para {{ implode(', ', $evidenciaPendiente['costos']) }}. Puedes aprobar con estos costos pendientes.</p>
     @endif
     @if($evidenciaPendiente['fotos'] !== [])
         <p class="ui-alert-warning">Adjunta fotografías de {{ implode(', ', $evidenciaPendiente['fotos']) }} antes de aprobar.</p>

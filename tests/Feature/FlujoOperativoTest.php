@@ -1546,6 +1546,15 @@ class FlujoOperativoTest extends TestCase
         $this->actingAs($this->ajeno)->get($foto)->assertNotFound();
         $this->actingAs($this->coordinador)->get($foto)->assertOk();
         $this->get(route('flujo.consolidados.show', $consolidado))->assertOk()->assertSee('Aprobar consolidado');
+        $ajustes = app(\App\Sistema\Ajustes::class);
+        $general = $ajustes->general();
+        $ajustes->guardar('general', [...$general, 'foto_limite' => 199.99], 'parametros');
+        $this->postJson(route('flujo.consolidados.transicion', [$consolidado, 'aprobar']), [
+            'version' => $consolidado->eventos()->max('id'),
+        ])->assertUnprocessable()->assertJsonPath('errors.fotos_ajuste.0', 'Faltan fotografías de COL-001 · P-002.');
+        $this->assertSame('enviado', $consolidado->refresh()->estado);
+        $ajustes->guardar('general', $general, 'parametros');
+
         Colaborador::create(['codigo' => 'COL-003', 'nombre' => 'Persona omitida', 'puesto' => 'Operación', 'estado' => 'Activo', 'region_id' => $this->norte->id]);
         $ajuste = [
             'version' => $consolidado->eventos()->max('id'), 'colaborador_codigo' => 'COL-003', 'producto_codigo' => 'P-001',
@@ -1582,20 +1591,24 @@ class FlujoOperativoTest extends TestCase
         $this->get(route('flujo.seguimiento.indicadores'))->assertOk()->assertSee('En coordinación');
     }
 
-    public function test_costo_desconocido_requiere_excepcion_autorizada_y_auditada(): void
+    public function test_costo_desconocido_muestra_un_aviso_y_permite_aprobar(): void
     {
         config(['flujo.coordinacion_directa' => true, 'flujo.evidencia_por_costo' => true]);
         $this->actingAs($this->supervisor)->post(route('flujo.inspecciones.store'), $this->datosInspeccion())
             ->assertSessionHasNoErrors();
         $consolidado = Consolidado::sole();
+        $detalle = route('flujo.consolidados.show', $consolidado);
         $ruta = route('flujo.consolidados.transicion', [$consolidado, 'aprobar']);
-        $datos = ['version' => $consolidado->eventos()->max('id'), 'excepcion_costo' => 'Se documentó la regularización con administración.'];
-        $this->actingAs($this->coordinador)->postJson($ruta, $datos)->assertUnprocessable()->assertJsonValidationErrors('excepcion_costo');
-        $this->permisosNuevos($this->coordinador, ['flujo.evidencia_excepcion']);
-        $this->actingAs($this->coordinador->fresh())->post($ruta, $datos)->assertSessionHasNoErrors();
+        $this->actingAs($this->coordinador)->get($detalle)->assertOk()
+            ->assertSeeText('Costo histórico sin registrar para COL-001 · P-001. Puedes aprobar con estos costos pendientes.')
+            ->assertSeeText('Aprobar consolidado');
+        $this->from($detalle)->post($ruta, ['version' => $consolidado->eventos()->max('id')])
+            ->assertRedirect($detalle)->assertSessionHasNoErrors();
+        $this->assertSame('aprobado', $consolidado->refresh()->estado);
         $evento = $consolidado->eventos()->where('accion', 'aprobar')->sole();
-        $this->assertSame(['COL-001 · P-001'], $evento->cambios['excepcion_costo']['productos']);
-        $this->assertSame($datos['excepcion_costo'], $evento->cambios['excepcion_costo']['motivo']);
+        $this->assertSame($this->coordinador->id, $evento->user_id);
+        $this->assertDatabaseCount('compras', 0);
+        $this->assertDatabaseCount('inventarios', 0);
     }
 
     public function test_compra_parcial_reintentos_recordatorios_y_saldo_del_proveedor(): void
